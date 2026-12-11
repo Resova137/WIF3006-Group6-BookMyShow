@@ -192,20 +192,65 @@ class FelixContainerIT {
         assertEquals(1, conflicts.get(), "Strictly 1 concurrent hold must fail with SEAT_CONFLICT");
         tokens.forEach(svc::releaseSeatHold);
 
-        // M4.1 Short TTL expiry check
+        // M4.1 Short TTL expiry check (and verify seat 1E is freed for re-acquisition)
         SeatHoldDto shortHold = svc.createSeatHold(1, 1, List.of("1E"), 1L);
         Thread.sleep(1200);
         assertTrue(svc.expireStaleHolds() >= 1);
         assertEquals("EXPIRED", svc.getSeatHold(shortHold.holdToken()).status());
+        SeatHoldDto reacquired = svc.createSeatHold(2, 1, List.of("1E"), 60L);
+        assertEquals("ACTIVE", reacquired.status());
+        svc.releaseSeatHold(reacquired.holdToken());
 
-        // M4.2 Positive & negative promos
+        // M4.2 Positive (3 valid codes) & negative (4 rejection rules) promos
+        PromoCheckResult welcome = svc.validatePromo("WELCOME10", new BigDecimal("50.00"), false);
+        assertTrue(welcome.valid());
+        assertEquals(0, new BigDecimal("5.00").compareTo(welcome.discountAmount()));
+        assertEquals(0, new BigDecimal("45.00").compareTo(welcome.netPayable()));
+
+        PromoCheckResult combo15Ok = svc.validatePromo("COMBO15", new BigDecimal("33.00"), true);
+        assertTrue(combo15Ok.valid());
+        assertEquals(0, new BigDecimal("5.00").compareTo(combo15Ok.discountAmount()));
+        assertEquals(0, new BigDecimal("28.00").compareTo(combo15Ok.netPayable()));
+
+        PromoCheckResult okPromo = svc.validatePromo("WEEKEND20", new BigDecimal("104.00"), true);
+        assertTrue(okPromo.valid());
+        assertEquals(0, new BigDecimal("20.80").compareTo(okPromo.discountAmount()));
+
         assertFalse(svc.validatePromo("EXPIRED50", new BigDecimal("50.00"), false).valid());
         assertEquals("PROMO_EXPIRED", svc.validatePromo("EXPIRED50", new BigDecimal("50.00"), false).errorCode());
         assertEquals("PROMO_QUOTA_EXHAUSTED", svc.validatePromo("LIMIT0", new BigDecimal("50.00"), false).errorCode());
         assertEquals("COMBO_REQUIRED", svc.validatePromo("COMBO15", new BigDecimal("50.00"), false).errorCode());
-        PromoCheckResult okPromo = svc.validatePromo("WEEKEND20", new BigDecimal("104.00"), true);
-        assertTrue(okPromo.valid());
-        assertEquals(0, new BigDecimal("20.80").compareTo(okPromo.discountAmount()));
+        assertEquals("MIN_SPEND_NOT_MET", svc.validatePromo("WEEKEND20", new BigDecimal("18.00"), false).errorCode());
+
+        // M4.5 Concessions catalogue + positive combo checkouts for COMBO_POPCORN and COMBO_COUPLE
+        List<ConcessionDto> concessions = svc.listConcessions();
+        assertEquals(3, concessions.size(), "Expected 3 seeded F&B combos");
+        assertEquals(List.of("COMBO_POPCORN", "COMBO_COUPLE", "COMBO_FAMILY"),
+                concessions.stream().map(ConcessionDto::code).toList());
+
+        // Positive checkout with COMBO_POPCORN (RM 15) + COMBO15 (-RM 5) on seat 2A (RM 28) -> RM 38.00
+        SeatHoldDto popcornHold = svc.createSeatHold(1, 1, List.of("2A"), 60L);
+        CheckoutReceipt popcornReceipt = svc.checkout(popcornHold.holdToken(), "FPX", "FPX-MBB-8899", "COMBO15",
+                Map.of("COMBO_POPCORN", 1));
+        assertEquals("CONFIRMED", popcornReceipt.status());
+        assertTrue(popcornReceipt.foodAttached());
+        assertEquals(0, new BigDecimal("15.00").compareTo(popcornReceipt.comboTotal()));
+        assertEquals(0, new BigDecimal("38.00").compareTo(popcornReceipt.totalPaid()));
+        CancelReceipt popcornCancel = svc.cancelBooking(popcornReceipt.bookingReference(), "M4.5 COMBO_POPCORN cleanup");
+        assertEquals(80, popcornCancel.refundPercent());
+        assertEquals(0, new BigDecimal("30.40").compareTo(popcornCancel.refundAmount()));
+
+        // Positive checkout with COMBO_COUPLE (RM 28) on seat 2B (RM 28) -> RM 56.00 -> 80% refund RM 44.80
+        SeatHoldDto coupleHold = svc.createSeatHold(1, 1, List.of("2B"), 60L);
+        CheckoutReceipt coupleReceipt = svc.checkout(coupleHold.holdToken(), "EWALLET", "TNG-9911", null,
+                Map.of("COMBO_COUPLE", 1));
+        assertEquals("CONFIRMED", coupleReceipt.status());
+        assertTrue(coupleReceipt.foodAttached());
+        assertEquals(0, new BigDecimal("28.00").compareTo(coupleReceipt.comboTotal()));
+        assertEquals(0, new BigDecimal("56.00").compareTo(coupleReceipt.totalPaid()));
+        CancelReceipt coupleCancel = svc.cancelBooking(coupleReceipt.bookingReference(), "M4.5 COMBO_COUPLE cleanup");
+        assertEquals(80, coupleCancel.refundPercent());
+        assertEquals(0, new BigDecimal("44.80").compareTo(coupleCancel.refundAmount()));
 
         // UAT-03 End-to-End inside OSGi: Hold -> Simulated decline retry -> Checkout (CARD + COMBO_FAMILY + WEEKEND20) -> Cancel 80%
         SeatHoldDto uatHold = svc.createSeatHold(1, 1, List.of("2C", "2D"), 120L);
@@ -230,6 +275,15 @@ class FelixContainerIT {
         assertEquals(80, cancel1.refundPercent());
         assertEquals(0, new BigDecimal("66.56").compareTo(cancel1.refundAmount()));
         assertTrue(cancel1.foodFlagReset());
+
+        // Re-query H2 directly via listShows() to confirm seats 2C & 2D are AVAILABLE and foodAttached=false
+        ShowInfo show1AfterCancel = svc.listShows().stream().filter(s -> s.showId() == 1).findFirst().orElseThrow();
+        SeatInfo seat2CAfter = show1AfterCancel.seats().stream().filter(s -> s.seatNo().equals("2C")).findFirst().orElseThrow();
+        SeatInfo seat2DAfter = show1AfterCancel.seats().stream().filter(s -> s.seatNo().equals("2D")).findFirst().orElseThrow();
+        assertTrue(seat2CAfter.available() && !seat2CAfter.foodAttached(),
+                "Seat 2C must be available and foodAttached=false in H2 after cancellation");
+        assertTrue(seat2DAfter.available() && !seat2DAfter.foodAttached(),
+                "Seat 2D must be available and foodAttached=false in H2 after cancellation");
 
         // Repeat cancellation must be rejected (matches Spring Boot HTTP 409 / TC-M4-04)
         IllegalStateException repeatEx = assertThrows(IllegalStateException.class,

@@ -27,7 +27,7 @@ WIF3006-Group6-BookMyShow/
 ├── spring-boot/                  # Spring Boot 3.1.12 (Java 17 bytecode, Maven Wrapper 3.9.9, H2 default / optional MySQL)
 │   ├── src/main/java/com/example/bookmyshow/
 │   │   ├── Controllers/ Models/ Repository/ Services/   # Preserved & bug-fixed upstream BookMyShow (11 endpoints)
-│   │   ├── module1/api/ ... module5/api/                # Clean pure Java interfaces for teammates (no empty stubs)
+│   │   ├── module{1,2,3,5}/api/                         # Clean pure Java interfaces for teammates (no empty stubs)
 │   │   └── module4/                                     # Complete Module 4 implementation (M4.1–M4.5)
 │   └── src/main/resources/static/index.html             # Self-contained offline-capable live demo Web UI
 ├── osgi/                         # Apache Felix OSGi R8 multi-bundle Maven project (Java 17 bytecode)

@@ -51,7 +51,7 @@ Shared OSGi service contracts are already exported by `bookmyshow-api` (`com.gro
 Follow the exact blueprint in `osgi/module4-booking`:
 1. Create a new sibling Maven module directory `osgi/moduleX-<name>/` with `<packaging>bundle</packaging>` and register it in `osgi/pom.xml` `<modules>`.
 2. Configure `maven-bundle-plugin:5.1.9` with strict OSGi encapsulation:
-   - `<Export-Package>!* </Export-Package>` (hide all implementation classes)
+   - `<Export-Package>!*</Export-Package>` (hide all implementation classes)
    - `<Private-Package>com.group6.bms.moduleX.internal.*</Private-Package>`
    - `<Import-Package>com.group6.bms.api.moduleX;version="[1.0,2)",org.h2.jdbcx,javax.sql,java.sql,*</Import-Package>`
    - **Important:** Always connect to embedded H2 via `new org.h2.jdbcx.JdbcDataSource()` (never `DriverManager.getConnection(...)`, which fails under OSGi isolated classloaders).
