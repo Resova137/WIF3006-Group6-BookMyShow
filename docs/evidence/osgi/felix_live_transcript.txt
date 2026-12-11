@@ -1,8 +1,13 @@
+Starting Apache Felix OSGi R8 Container...
+  Launcher : D:\UM\y4s1\WIF3006 COMPONENT-BASED SOFTWARE ENGINEERING\WIF3006-Group6-BookMyShow\osgi\osgi-runtime\target\felix-dist\lib\org.apache.felix.main-7.0.5.jar
+  Bundles  : D:\UM\y4s1\WIF3006 COMPONENT-BASED SOFTWARE ENGINEERING\WIF3006-Group6-BookMyShow\osgi\osgi-runtime\target\felix-dist\bundle
+  Commands : lb | bms:status | bms:shows | bms:demo | bms:reconfig 45 90 60 | stop <id> | start <id> | stop 0
+
 No config.properties found.
 ____________________________
 Welcome to Apache Felix Gogo
 
-g! [OSGi Demo CLI] Gogo commands registered under scope 'bms' (bms:status, bms:shows, bms:hold, bms:promo, bms:checkout, bms:cancel, bms:demo, bms:reconfig)
+g! [OSGi Demo CLI] Gogo commands registered under scope 'bms' (bms:status, bms:shows, bms:hold, bms:release, bms:promo, bms:checkout, bms:cancel, bms:demo, bms:reconfig)
 [OSGi Module 4] Activated BookingLifecycleService (holdTtlSeconds=300, refundTiers=80%/50%/0%)
 START LEVEL 1
    ID|State      |Level|Name
@@ -22,9 +27,9 @@ START LEVEL 1
 
 g! BookMyShow Module 4 Booking Lifecycle Service (Niu Bingkun) (4)
 ---------------------------------------------------------------
-Bnd-LastModified = 1797009472193
+Bnd-LastModified = 1797011192842
 Build-Jdk-Spec = 21
-Bundle-Description = WIF3006 Group 6 BookMyShow Extended — Apache Felix OSGi R8 Multi-Bundle Implementation
+Bundle-Description = WIF3006 Group 6 BookMyShow Extended - Apache Felix OSGi R8 Multi-Bundle Implementation
 Bundle-ManifestVersion = 2
 Bundle-Name = BookMyShow Module 4 Booking Lifecycle Service (Niu Bingkun)
 Bundle-SymbolicName = com.group6.bms.osgi.module4-booking
@@ -42,12 +47,12 @@ g! === BookMyShow Extended OSGi Module 4 End-to-End Demo (M4.1 - M4.5) ===
 Show #1 | Dune: Part Two @ GSC Mid Valley Megamall (+48h) | Available=12 Held=0 Booked=0 FoodAttached=0
 Show #2 | Dune: Part Two @ GSC Mid Valley Megamall (+6h) | Available=12 Held=0 Booked=0 FoodAttached=0
 Show #3 | Interstellar IMAX @ GSC Mid Valley Megamall (+1h) | Available=12 Held=0 Booked=0 FoodAttached=0
-1) [M4.1] Acquired Seat Hold HOLD-F6ED3B6B for seats [2E, 2F] (Subtotal RM 56.00)
+1) [M4.1] Acquired Seat Hold HOLD-4560B469 for seats [2E, 2F] (Subtotal RM 56.00)
 2) [M4.2 Neg] EXPIRED50 -> valid=false errorCode=PROMO_EXPIRED
 3) [M4.2 Pos] COMBO15 -> valid=true discount=RM 5.00 net=RM 79.00
-4) [M4.3 + M4.5] Confirmed BMS-OSGI-20261212011805-B038 | Seats=[2E, 2F] | Combo=COMBO_COUPLE x1 | ShowSeat.isFoodAttached=true | TotalPaid=RM 79.00
-   QR Receipt: BOOKMYSHOW-OSGI-ETICKET|REF=BMS-OSGI-20261212011805-B038|SHOW=1|MOVIE=Dune: Part Two|SEATS=2E,2F|COMBO=COMBO_COUPLE x1|PAID=RM79.00|METHOD=FPX|SANDBOX=TRUE
-5) [M4.4] Cancelled BMS-OSGI-20261212011805-B038 | Tier=>=24h (80% refund) | Basis=RM 79.00 -> Refund=RM 63.20 | Released=[2E, 2F] (foodAttached reset=true)
+4) [M4.3 + M4.5] Confirmed BMS-OSGI-20261212014804-8C3D | Seats=[2E, 2F] | Combo=COMBO_COUPLE x1 | ShowSeat.isFoodAttached=true | TotalPaid=RM 79.00
+   QR Receipt: BOOKMYSHOW-OSGI-ETICKET|REF=BMS-OSGI-20261212014804-8C3D|SHOW=1|MOVIE=Dune: Part Two|SEATS=2E,2F|COMBO=COMBO_COUPLE x1|PAID=RM79.00|METHOD=FPX|SANDBOX=TRUE
+5) [M4.4] Cancelled BMS-OSGI-20261212014804-8C3D | Tier=>=24h (80% refund) | Basis=RM 79.00 -> Refund=RM 63.20 | Released=[2E, 2F] (foodAttached reset=true)
 === OSGi Module 4 Demo Complete ===
 g! [OSGi Module 4] Deactivated BookingLifecycleService (bundle stopped).
 

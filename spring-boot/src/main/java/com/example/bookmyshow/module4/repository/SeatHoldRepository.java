@@ -14,5 +14,5 @@ public interface SeatHoldRepository extends JpaRepository<SeatHold, Long> {
 
     List<SeatHold> findByShowIdAndStatus(Integer showId, HoldStatus status);
 
-    List<SeatHold> findByStatusAndExpiresAtBefore(HoldStatus status, LocalDateTime cutoff);
+    List<SeatHold> findByStatusAndExpiresAtLessThanEqual(HoldStatus status, LocalDateTime cutoff);
 }

@@ -9,7 +9,7 @@
     <version>1.0.0-SNAPSHOT</version>
     <packaging>pom</packaging>
     <name>BookMyShow Extended (Apache Felix OSGi R8)</name>
-    <description>WIF3006 Group 6 BookMyShow Extended — Apache Felix OSGi R8 Multi-Bundle Implementation</description>
+    <description>WIF3006 Group 6 BookMyShow Extended - Apache Felix OSGi R8 Multi-Bundle Implementation</description>
 
     <modules>
         <module>bookmyshow-api</module>

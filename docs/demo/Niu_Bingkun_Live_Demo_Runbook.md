@@ -62,7 +62,7 @@ Pre-open two browser tabs at 1280×720 or 1920×1080 (100% zoom):
 ### Segment C — Live Apache Felix OSGi R8 Demonstration (`3:50 – 5:45`)
 Switch to Terminal 2 (`g!` prompt) and run each command live while narrating:
 1. `lb`
-   > "All 11 runtime and BookMyShow bundles are `Active` inside Apache Felix 7.0.5, including `bookmyshow-api`, `module4-booking`, and `demo-cli`. Note that `module4-booking` exports zero packages in its `MANIFEST.MF` — every internal class is sealed in `Private-Package` and connects to embedded H2 via `org.h2.jdbcx.JdbcDataSource`."
+   > "All 13 bundles (System Bundle 0 plus 12 deployed runtime and BookMyShow bundles) are `Active` inside Apache Felix 7.0.5, including `bookmyshow-api`, `module4-booking` and `demo-cli`. Note that `module4-booking` exports zero packages in its `MANIFEST.MF` — every internal class is sealed in `Private-Package` and connects to embedded H2 via `org.h2.jdbcx.JdbcDataSource`."
 2. `bms:demo`
    > "Running `bms:demo` executes the exact same five Module 4 use cases inside OSGi: timed seat hold, negative `EXPIRED50` and positive `COMBO15` validation, sandbox `FPX` checkout with `COMBO_COUPLE` updating `is_food_attached=true` and generating the QR receipt, followed by an 80% tiered refund cancellation releasing both seats."
 3. **Runtime Hot-Plugging (OSGi's signature advantage over Spring Boot):**

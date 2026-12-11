@@ -90,12 +90,25 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
         if (props == null) {
             return;
         }
-        holdTtlSeconds = parseLong(props.get("holdTtlSeconds"), holdTtlSeconds);
-        tierHighHours = parseLong(props.get("tierHighHours"), tierHighHours);
-        tierHighRefundPercent = parseInt(props.get("tierHighRefundPercent"), tierHighRefundPercent);
-        tierMidHours = parseLong(props.get("tierMidHours"), tierMidHours);
-        tierMidRefundPercent = parseInt(props.get("tierMidRefundPercent"), tierMidRefundPercent);
-        tierLowRefundPercent = parseInt(props.get("tierLowRefundPercent"), tierLowRefundPercent);
+        long newTtl = parseLong(props.get("holdTtlSeconds"), holdTtlSeconds);
+        long newHighH = parseLong(props.get("tierHighHours"), tierHighHours);
+        int newHighPct = parseInt(props.get("tierHighRefundPercent"), tierHighRefundPercent);
+        long newMidH = parseLong(props.get("tierMidHours"), tierMidHours);
+        int newMidPct = parseInt(props.get("tierMidRefundPercent"), tierMidRefundPercent);
+        int newLowPct = parseInt(props.get("tierLowRefundPercent"), tierLowRefundPercent);
+
+        if (newTtl >= 1 && newTtl <= 1800) {
+            holdTtlSeconds = newTtl;
+        }
+        if (newHighH >= newMidH && newMidH >= 0) {
+            tierHighHours = newHighH;
+            tierMidHours = newMidH;
+        }
+        if (newLowPct >= 0 && newLowPct <= newMidPct && newMidPct <= newHighPct && newHighPct <= 100) {
+            tierHighRefundPercent = newHighPct;
+            tierMidRefundPercent = newMidPct;
+            tierLowRefundPercent = newLowPct;
+        }
     }
 
     private long parseLong(Object val, long fallback) {
@@ -292,7 +305,13 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
         if (requested.isEmpty()) {
             throw new IllegalArgumentException("EMPTY_SEATS: At least one seat number is required.");
         }
-        long ttl = (ttlSecondsOverride != null && ttlSecondsOverride > 0) ? ttlSecondsOverride : holdTtlSeconds;
+        long ttl = holdTtlSeconds;
+        if (ttlSecondsOverride != null) {
+            if (ttlSecondsOverride < 1 || ttlSecondsOverride > 1800) {
+                throw new IllegalArgumentException("INVALID_TTL: ttlSecondsOverride must be between 1 and 1800 seconds.");
+            }
+            ttl = ttlSecondsOverride;
+        }
 
         bookingLock.lock();
         try (Connection conn = dataSource.getConnection()) {
@@ -455,8 +474,13 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                 boolean hasCombo = false;
                 if (comboQuantities != null) {
                     for (Map.Entry<String, Integer> entry : comboQuantities.entrySet()) {
+                        if (entry.getKey() == null || entry.getKey().isBlank()) {
+                            throw new IllegalArgumentException("INVALID_COMBO: Combo code must not be blank.");
+                        }
                         int qty = entry.getValue() == null ? 0 : entry.getValue();
-                        if (qty <= 0) continue;
+                        if (qty < 1) {
+                            throw new IllegalArgumentException("INVALID_COMBO_QTY: Combo quantity must be at least 1 for " + entry.getKey());
+                        }
                         String comboCode = entry.getKey().trim().toUpperCase(Locale.ROOT);
                         try (PreparedStatement ps = conn.prepareStatement("SELECT unit_price FROM concessions WHERE code = ?")) {
                             ps.setString(1, comboCode);

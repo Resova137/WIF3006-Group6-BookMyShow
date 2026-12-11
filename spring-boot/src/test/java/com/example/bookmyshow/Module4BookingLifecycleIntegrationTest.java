@@ -363,6 +363,21 @@ class Module4BookingLifecycleIntegrationTest {
         assertThat(promo.getDiscountAmount()).isEqualByComparingTo("20.80");
         assertThat(promo.getNetPayable()).isEqualByComparingTo("83.20");
 
+        // Step 2b: Deterministic sandbox CARD decline (0000) preserves ACTIVE hold for retry
+        CheckoutRequest declinedUat = CheckoutRequest.builder()
+                .holdToken(hold.getHoldToken())
+                .paymentMethod(PaymentMethod.CARD)
+                .paymentDetails("VISA-0000")
+                .promoCode("WEEKEND20")
+                .combos(List.of(ComboOrderItem.builder().code("COMBO_FAMILY").quantity(1).build()))
+                .build();
+        mockMvc.perform(post("/api/v1/module4/checkout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(declinedUat)))
+                .andExpect(status().isPaymentRequired())
+                .andExpect(jsonPath("$.errorCode").value("SIMULATED_PAYMENT_DECLINED"));
+        assertThat(bookingService.getSeatHold(hold.getHoldToken()).getStatus()).isEqualTo(HoldStatus.ACTIVE);
+
         // Step 3: Checkout via simulated CARD with COMBO_FAMILY + WEEKEND20
         CheckoutResponse booking = bookingService.checkout(CheckoutRequest.builder()
                 .holdToken(hold.getHoldToken())
@@ -398,5 +413,61 @@ class Module4BookingLifecycleIntegrationTest {
             assertThat(s.isAvailable()).isTrue();
             assertThat(s.isFoodAttached()).isFalse();
         });
+    }
+
+    @Test
+    void edgeCases_malformedJsonNegativeInputsAndExpiredCheckoutRejected() throws Exception {
+        // 1. Malformed JSON -> structured HTTP 400 MALFORMED_JSON
+        mockMvc.perform(post("/api/v1/module4/holds")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{invalid-json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("MALFORMED_JSON"));
+
+        // 2. Unsupported PaymentMethod enum -> structured HTTP 400 MALFORMED_JSON
+        mockMvc.perform(post("/api/v1/module4/checkout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"holdToken\":\"HOLD-1234\",\"paymentMethod\":\"CRYPTO\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("MALFORMED_JSON"));
+
+        // 3. Negative combo quantity -> structured HTTP 400 INVALID_REQUEST
+        CheckoutRequest negCombo = CheckoutRequest.builder()
+                .holdToken("HOLD-TEST")
+                .paymentMethod(PaymentMethod.CARD)
+                .combos(List.of(ComboOrderItem.builder().code("COMBO_POPCORN").quantity(-2).build()))
+                .build();
+        mockMvc.perform(post("/api/v1/module4/checkout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(negCombo)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("INVALID_REQUEST"));
+
+        // 4. Negative promo subtotal -> structured HTTP 400 INVALID_REQUEST
+        PromoValidationRequest negSubtotal = PromoValidationRequest.builder()
+                .code("WELCOME10")
+                .subtotal(new BigDecimal("-10.00"))
+                .hasCombo(false)
+                .build();
+        mockMvc.perform(post("/api/v1/module4/promos/validate")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(negSubtotal)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("INVALID_REQUEST"));
+
+        // 5. Checking out an expired hold returns HTTP 409 HOLD_EXPIRED
+        SeatHoldResponse shortHold = bookingService.createSeatHold(
+                SeatHoldRequest.builder().userId(1).showId(1).seatNumbers(List.of("1D")).ttlSecondsOverride(1L).build());
+        Thread.sleep(1150);
+        CheckoutRequest expiredCheckout = CheckoutRequest.builder()
+                .holdToken(shortHold.getHoldToken())
+                .paymentMethod(PaymentMethod.CARD)
+                .paymentDetails("VISA-4242")
+                .build();
+        mockMvc.perform(post("/api/v1/module4/checkout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(expiredCheckout)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("HOLD_EXPIRED"));
     }
 }

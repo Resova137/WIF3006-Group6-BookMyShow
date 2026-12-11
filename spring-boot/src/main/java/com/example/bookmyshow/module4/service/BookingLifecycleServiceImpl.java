@@ -190,7 +190,7 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
     @Transactional
     public int expireStaleHolds() {
         LocalDateTime now = LocalDateTime.now(clock);
-        List<SeatHold> stale = seatHoldRepository.findByStatusAndExpiresAtBefore(HoldStatus.ACTIVE, now);
+        List<SeatHold> stale = seatHoldRepository.findByStatusAndExpiresAtLessThanEqual(HoldStatus.ACTIVE, now);
         for (SeatHold hold : stale) {
             hold.setStatus(HoldStatus.EXPIRED);
         }
@@ -219,18 +219,26 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
     @Override
     @Transactional
     public CheckoutResponse checkout(CheckoutRequest request) {
-        SeatHold hold = seatHoldRepository.findByHoldToken(request.getHoldToken())
+        SeatHold initialHold = seatHoldRepository.findByHoldToken(request.getHoldToken())
                 .orElseThrow(() -> new ResourceNotFoundException("HOLD_NOT_FOUND",
                         "Seat hold not found: " + request.getHoldToken()));
 
+        Show show = showRepository.findById(initialHold.getShowId())
+                .orElseThrow(() -> new ResourceNotFoundException("SHOW_NOT_FOUND", "Show not found: " + initialHold.getShowId()));
+
+        // Acquire ShowSeat pessimistic write locks FIRST (same lock order as createSeatHold)
+        // to eliminate checkout-vs-expiry races where another session claims an expired hold's seats.
+        List<String> seats = parseSeats(initialHold.getSeatNumbers());
+        List<ShowSeat> lockedSeats = showSeatRepository.findByShowIdAndSeatNoInForUpdate(show.getId(), seats);
+
+        // Re-read hold state and clock strictly under the seat row lock.
+        SeatHold hold = seatHoldRepository.findByHoldToken(request.getHoldToken())
+                .orElseThrow(() -> new ResourceNotFoundException("HOLD_NOT_FOUND",
+                        "Seat hold not found: " + request.getHoldToken()));
         LocalDateTime now = LocalDateTime.now(clock);
 
-        if (hold.getStatus() == HoldStatus.ACTIVE && !hold.getExpiresAt().isAfter(now)) {
-            hold.setStatus(HoldStatus.EXPIRED);
-            seatHoldRepository.save(hold);
-        }
-
-        if (hold.getStatus() == HoldStatus.EXPIRED) {
+        if (hold.getStatus() == HoldStatus.EXPIRED
+                || (hold.getStatus() == HoldStatus.ACTIVE && !hold.getExpiresAt().isAfter(now))) {
             throw new BookingConflictException("HOLD_EXPIRED",
                     "Seat hold " + hold.getHoldToken() + " has expired. Please select seats again.");
         }
@@ -245,11 +253,7 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
 
         User user = userRepository.findById(hold.getUserId())
                 .orElseThrow(() -> new ResourceNotFoundException("USER_NOT_FOUND", "User not found: " + hold.getUserId()));
-        Show show = showRepository.findById(hold.getShowId())
-                .orElseThrow(() -> new ResourceNotFoundException("SHOW_NOT_FOUND", "Show not found: " + hold.getShowId()));
 
-        List<String> seats = parseSeats(hold.getSeatNumbers());
-        List<ShowSeat> lockedSeats = showSeatRepository.findByShowIdAndSeatNoInForUpdate(show.getId(), seats);
         for (ShowSeat seat : lockedSeats) {
             if (!seat.isAvailable()) {
                 throw new BookingConflictException("SEAT_UNAVAILABLE",
@@ -263,6 +267,13 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
         boolean hasCombo = false;
         if (request.getCombos() != null && !request.getCombos().isEmpty()) {
             for (ComboOrderItem item : request.getCombos()) {
+                if (item == null || item.getCode() == null || item.getCode().isBlank()) {
+                    throw new BusinessValidationException("INVALID_COMBO", "Combo item code must not be blank.");
+                }
+                if (item.getQuantity() < 1) {
+                    throw new BusinessValidationException("INVALID_COMBO_QTY",
+                            "Combo quantity must be at least 1 for " + item.getCode());
+                }
                 ConcessionItem concession = concessionItemRepository.findByCodeIgnoreCase(item.getCode().trim())
                         .orElseThrow(() -> new BusinessValidationException("COMBO_NOT_FOUND",
                                 "Concession combo not found: " + item.getCode()));

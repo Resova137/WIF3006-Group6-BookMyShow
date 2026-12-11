@@ -97,8 +97,8 @@
         <mxCell id="uc_m2_3" value="M2.3 Dynamic Ticket&#xa;Pricing Engine" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;" vertex="1" parent="1">
           <mxGeometry x="645" y="205" width="165" height="52" as="geometry"/>
         </mxCell>
-        <mxCell id="uc_m2_4" value="M2.4 Show Cancel/Reschedule&#xa;&amp; Affected Bookings" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;" vertex="1" parent="1">
-          <mxGeometry x="822" y="205" width="162" height="52" as="geometry"/>
+        <mxCell id="uc_m2_4" value="M2.4 Show Cancel/Reschedule&#xa;&amp; Affected Bookings" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10.5;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;" vertex="1" parent="1">
+          <mxGeometry x="815" y="205" width="176" height="54" as="geometry"/>
         </mxCell>
         <mxCell id="uc_m2_5" value="M2.5 Automated Hall Occupancy&#xa;&amp; Utilisation Calculation" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;" vertex="1" parent="1">
           <mxGeometry x="715" y="320" width="195" height="54" as="geometry"/>
@@ -190,7 +190,7 @@
         <mxCell id="rel_inc_age" value="«include»" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=10;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="uc_m4_1" target="uc_m1_5">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
-        <mxCell id="rel_ext_waitlist" value="«extend»" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=10;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="uc_m4_4" target="uc_m3_1">
+        <mxCell id="rel_ext_waitlist" value="«extend»" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=10;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="uc_m3_1" target="uc_m4_4">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
       </root>

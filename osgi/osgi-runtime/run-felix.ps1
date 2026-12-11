@@ -5,7 +5,12 @@ param(
 $ErrorActionPreference = "Stop"
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $distDir = Join-Path $scriptDir "target\felix-dist"
-$mainJar = Get-ChildItem -Path (Join-Path $distDir "lib") -Filter "org.apache.felix.main-*.jar" | Select-Object -First 1
+$libDir = Join-Path $distDir "lib"
+$mainJar = if (Test-Path $libDir) {
+    Get-ChildItem -Path $libDir -Filter "org.apache.felix.main-*.jar" | Select-Object -First 1
+} else {
+    $null
+}
 $bundleDir = Join-Path $distDir "bundle"
 $cacheDir = Join-Path $scriptDir "felix-cache"
 
@@ -25,6 +30,7 @@ Write-Host "  Commands : lb | bms:status | bms:shows | bms:demo | bms:reconfig 4
 Write-Host ""
 
 & java `
+    "-Dfile.encoding=UTF-8" `
     "-Dfelix.auto.deploy.dir=$bundleDir" `
     "-Dfelix.auto.deploy.action=install,start" `
     "-Dorg.osgi.framework.storage=$cacheDir" `

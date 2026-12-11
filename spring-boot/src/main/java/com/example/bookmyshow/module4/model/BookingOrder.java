@@ -87,6 +87,7 @@ public class BookingOrder {
     private String qrPayload;
 
     @Lob
+    @Column(length = 100000)
     private String qrImageBase64;
 
     @Enumerated(EnumType.STRING)

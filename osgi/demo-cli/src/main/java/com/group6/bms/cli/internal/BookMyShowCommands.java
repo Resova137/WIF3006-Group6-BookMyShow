@@ -50,7 +50,7 @@ public class BookMyShowCommands {
 
     @Activate
     protected void activate() {
-        System.out.println("[OSGi Demo CLI] Gogo commands registered under scope 'bms' (bms:status, bms:shows, bms:hold, bms:promo, bms:checkout, bms:cancel, bms:demo, bms:reconfig)");
+        System.out.println("[OSGi Demo CLI] Gogo commands registered under scope 'bms' (bms:status, bms:shows, bms:hold, bms:release, bms:promo, bms:checkout, bms:cancel, bms:demo, bms:reconfig)");
     }
 
     public String status() {
@@ -146,6 +146,14 @@ public class BookMyShowCommands {
     }
 
     public void reconfig(long holdTtlSeconds, int tierHighPct, int tierMidPct) {
+        if (holdTtlSeconds < 1 || holdTtlSeconds > 1800) {
+            System.out.println("[CONFIG ERROR] holdTtlSeconds must be between 1 and 1800.");
+            return;
+        }
+        if (tierMidPct < 0 || tierHighPct > 100 || tierMidPct > tierHighPct) {
+            System.out.println("[CONFIG ERROR] Refund tiers must satisfy 0 <= tierMidPct <= tierHighPct <= 100.");
+            return;
+        }
         ConfigurationAdmin ca = this.configAdmin;
         if (ca == null) {
             System.out.println("[CONFIG ERROR] OSGi ConfigurationAdmin service is unavailable.");
@@ -159,11 +167,12 @@ public class BookMyShowCommands {
             props.put("tierHighRefundPercent", tierHighPct);
             props.put("tierMidRefundPercent", tierMidPct);
             cfg.update(props);
-            long deadline = System.currentTimeMillis() + 1500;
+            long deadline = System.currentTimeMillis() + 3000;
             while (System.currentTimeMillis() < deadline) {
                 BookingLifecycleService svc = this.bookingService;
                 if (svc != null && svc.getPolicy().holdTtlSeconds() == holdTtlSeconds
-                        && svc.getPolicy().tierHighRefundPercent() == tierHighPct) {
+                        && svc.getPolicy().tierHighRefundPercent() == tierHighPct
+                        && svc.getPolicy().tierMidRefundPercent() == tierMidPct) {
                     break;
                 }
                 Thread.sleep(30);

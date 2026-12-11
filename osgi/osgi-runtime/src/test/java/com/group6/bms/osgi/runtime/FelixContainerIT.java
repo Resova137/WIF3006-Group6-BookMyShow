@@ -11,7 +11,6 @@ import org.osgi.framework.Constants;
 import org.osgi.framework.ServiceReference;
 import org.osgi.framework.launch.Framework;
 import org.osgi.framework.launch.FrameworkFactory;
-import org.osgi.service.cm.Configuration;
 import org.osgi.service.cm.ConfigurationAdmin;
 
 import java.lang.reflect.Method;
@@ -109,9 +108,9 @@ class FelixContainerIT {
 
     @Test
     void allBundlesAreActiveAndManifestEncapsulationIsStrict() throws Exception {
-        // 1. Assert EVERY bundle in Felix reached Bundle.ACTIVE
+        // 1. Assert EVERY bundle in Felix reached Bundle.ACTIVE (System Bundle 0 + 12 deployed bundles = 13 total)
         Bundle[] bundles = ctx.getBundles();
-        assertTrue(bundles.length >= 10, "Expected system bundle + runtime + BookMyShow bundles");
+        assertEquals(13, bundles.length, "Expected System Bundle 0 + 12 deployed runtime/Group 6 bundles = 13 total");
         for (Bundle b : bundles) {
             assertEquals(Bundle.ACTIVE, b.getState(),
                     "Bundle failed to activate: " + b.getSymbolicName() + " (state=" + b.getState() + ")");
@@ -232,6 +231,18 @@ class FelixContainerIT {
         assertEquals(0, new BigDecimal("66.56").compareTo(cancel1.refundAmount()));
         assertTrue(cancel1.foodFlagReset());
 
+        // Repeat cancellation must be rejected (matches Spring Boot HTTP 409 / TC-M4-04)
+        IllegalStateException repeatEx = assertThrows(IllegalStateException.class,
+                () -> svc.cancelBooking(receipt.bookingReference(), "duplicate cancel"));
+        assertTrue(repeatEx.getMessage().contains("BOOKING_ALREADY_CANCELLED"));
+
+        // Edge-case guards: invalid TTL override and negative combo quantity rejected
+        assertThrows(IllegalArgumentException.class, () -> svc.createSeatHold(1, 1, List.of("1C"), -5L));
+        SeatHoldDto negComboHold = svc.createSeatHold(1, 1, List.of("1C"), 60L);
+        assertThrows(IllegalArgumentException.class, () ->
+                svc.checkout(negComboHold.holdToken(), "CARD", "VISA-4242", null, Map.of("COMBO_POPCORN", -1)));
+        svc.releaseSeatHold(negComboHold.holdToken());
+
         // Also verify 50% tier (Show #2 +6h) and 0% tier (Show #3 +1h)
         SeatHoldDto h2 = svc.createSeatHold(1, 2, List.of("1A"), 60L);
         CheckoutReceipt b2 = svc.checkout(h2.holdToken(), "FPX", "FPX-MBB", null, Map.of());
@@ -275,27 +286,29 @@ class FelixContainerIT {
         String recoveredStatus = (String) statusMethod.invoke(cliService);
         assertTrue(recoveredStatus.contains("[ONLINE]"), "Expected [ONLINE] after hot restart, got: " + recoveredStatus);
 
-        // 4. Live ConfigurationAdmin reconfiguration via two-argument getConfiguration(pid, "?")
-        ConfigurationAdmin configAdmin = awaitService(ConfigurationAdmin.class, 5000);
-        assertNotNull(configAdmin, "ConfigurationAdmin service must be active");
-        Configuration cfg = configAdmin.getConfiguration("com.group6.bms.module4.booking", "?");
-        Dictionary<String, Object> props = new Hashtable<>();
-        props.put("holdTtlSeconds", 45L);
-        props.put("tierHighRefundPercent", 90);
-        props.put("tierMidRefundPercent", 60);
-        cfg.update(props);
+        // 4. Live ConfigurationAdmin reconfiguration via demo-cli's bms:reconfig (two-arg getConfiguration(pid, "?"))
+        Method reconfigMethod = cliService.getClass().getMethod("reconfig", long.class, int.class, int.class);
+        reconfigMethod.invoke(cliService, 45L, 90, 60);
 
         // Poll up to 3 seconds for asynchronous ConfigAdmin -> DS @Modified delivery
         long deadline = System.currentTimeMillis() + 3000;
         PolicySnapshot updated = rebound.getPolicy();
         while (System.currentTimeMillis() < deadline
-                && (updated.holdTtlSeconds() != 45L || updated.tierHighRefundPercent() != 90)) {
+                && (updated.holdTtlSeconds() != 45L
+                || updated.tierHighRefundPercent() != 90
+                || updated.tierMidRefundPercent() != 60)) {
             Thread.sleep(50);
             updated = rebound.getPolicy();
         }
         assertEquals(45L, updated.holdTtlSeconds(), "ConfigAdmin @Modified must update holdTtlSeconds live to 45");
         assertEquals(90, updated.tierHighRefundPercent(), "ConfigAdmin @Modified must update tierHighRefundPercent live to 90");
         assertEquals(60, updated.tierMidRefundPercent(), "ConfigAdmin @Modified must update tierMidRefundPercent live to 60");
+
+        // Verify ConfigAdmin service itself is active and live status reflects new values
+        assertNotNull(awaitService(ConfigurationAdmin.class, 5000), "ConfigurationAdmin service must be active");
+        String reconfigStatus = (String) statusMethod.invoke(cliService);
+        assertTrue(reconfigStatus.contains("holdTtlSeconds=45s") && reconfigStatus.contains("90%") && reconfigStatus.contains("60%"),
+                "CLI status must reflect live reconfigured policy, got: " + reconfigStatus);
     }
 
     private Bundle findBundle(String bsn) {

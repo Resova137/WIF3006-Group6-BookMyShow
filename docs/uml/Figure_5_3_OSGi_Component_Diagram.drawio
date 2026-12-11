@@ -11,8 +11,8 @@
         </mxCell>
 
         <!-- Row 1: OSGi Framework Infrastructure Bundles -->
-        <mxCell id="osgi_scr" value="«bundle»&#xa;Apache Felix SCR 2.2.12&#xa;(Declarative Services R8 +&#xa;osgi.util.promise / function)" style="shape=component;align=center;spacingLeft=16;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10.5;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.4;jettyWidth=12;jettyHeight=7;" vertex="1" parent="1">
-          <mxGeometry x="60" y="72" width="255" height="75" as="geometry"/>
+        <mxCell id="osgi_scr" value="«bundle»&#xa;Apache Felix SCR 2.2.12&#xa;(DS R8 + osgi.service.component&#xa;+ osgi.util.promise / function)" style="shape=component;align=center;spacingLeft=16;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10.5;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.4;jettyWidth=12;jettyHeight=7;" vertex="1" parent="1">
+          <mxGeometry x="60" y="72" width="265" height="75" as="geometry"/>
         </mxCell>
 
         <mxCell id="osgi_reg" value="«core infrastructure»&#xa;OSGi Service Registry&#xa;(Dynamic Service Publication,&#xa;Lookup &amp; Hot-Plug Lifecycle)" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11.5;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=2;" vertex="1" parent="1">
@@ -42,7 +42,7 @@
         </mxCell>
 
         <!-- Implemented Module 4 OSGi Bundle -->
-        <mxCell id="osgi_m4" value="«bundle» [IMPLEMENTED]&#xa;module4-booking (Niu Bingkun)&#xa;Export-Package: (none — strictly sealed)&#xa;Private-Package: ...module4.internal&#xa;@Component BookingLifecycleServiceImpl&#xa;@Activate / @Modified / @Deactivate" style="shape=component;align=left;spacingLeft=22;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10.5;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=2.2;jettyWidth=14;jettyHeight=8;" vertex="1" parent="1">
+        <mxCell id="osgi_m4" value="«bundle» [IMPLEMENTED]&#xa;module4-booking (Niu Bingkun)&#xa;Export-Package: (none, strictly sealed)&#xa;Private-Package: ...module4.internal&#xa;@Component BookingLifecycleServiceImpl&#xa;@Activate / @Modified / @Deactivate" style="shape=component;align=left;spacingLeft=22;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10.5;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=2.2;jettyWidth=14;jettyHeight=8;" vertex="1" parent="1">
           <mxGeometry x="615" y="276" width="320" height="130" as="geometry"/>
         </mxCell>
 
@@ -119,7 +119,7 @@
             <Array as="points"><mxPoint x="672" y="425"/><mxPoint x="672" y="425"/></Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="e_cli_lol" value="Dynamic @Reference" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.6;fontFamily=Arial;fontSize=10;labelBackgroundColor=#FFFFFF;edgeStyle=orthogonalEdgeStyle;" edge="1" parent="1" source="osgi_cli" target="lollipop_m4">
+        <mxCell id="e_cli_lol" value="Dynamic @Reference" style="endArrow=halfCircle;endSize=11;endFill=0;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.6;fontFamily=Arial;fontSize=10;labelBackgroundColor=#FFFFFF;edgeStyle=orthogonalEdgeStyle;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="osgi_cli" target="lollipop_m4">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="305" y="453"/>
