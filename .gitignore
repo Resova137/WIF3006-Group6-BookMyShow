@@ -1,0 +1,23 @@
+# Maven build output
+**/target/
+*.jar
+!**/wrapper/maven-wrapper.jar
+*.war
+*.ear
+
+# OSGi runtime cache
+felix-cache/
+**/felix-cache/
+
+# IDE files
+.idea/
+*.iml
+.vscode/
+.settings/
+.classpath
+.project
+
+# Logs & OS artifacts
+*.log
+.DS_Store
+Thumbs.db

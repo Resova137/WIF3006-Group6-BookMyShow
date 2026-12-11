@@ -1,0 +1,212 @@
+package com.group6.bms.cli.internal;
+
+import com.group6.bms.api.dto.BookingModels.*;
+import com.group6.bms.api.module4.BookingLifecycleService;
+import org.osgi.service.cm.Configuration;
+import org.osgi.service.cm.ConfigurationAdmin;
+import org.osgi.service.component.annotations.*;
+
+import java.math.BigDecimal;
+import java.util.*;
+
+/**
+ * Dynamic OSGi service consumer exposing Apache Felix Gogo shell commands under scope "bms".
+ * Demonstrates runtime hot-plugging (OPTIONAL + DYNAMIC + GREEDY @Reference on volatile field)
+ * and live ConfigurationAdmin reconfiguration via two-argument getConfiguration(pid, "?").
+ */
+@Component(
+        service = BookMyShowCommands.class,
+        immediate = true,
+        property = {
+                "osgi.command.scope=bms",
+                "osgi.command.function=status",
+                "osgi.command.function=shows",
+                "osgi.command.function=hold",
+                "osgi.command.function=release",
+                "osgi.command.function=promo",
+                "osgi.command.function=checkout",
+                "osgi.command.function=cancel",
+                "osgi.command.function=demo",
+                "osgi.command.function=reconfig"
+        }
+)
+public class BookMyShowCommands {
+
+    private static final String MODULE4_PID = "com.group6.bms.module4.booking";
+
+    @Reference(
+            cardinality = ReferenceCardinality.OPTIONAL,
+            policy = ReferencePolicy.DYNAMIC,
+            policyOption = ReferencePolicyOption.GREEDY
+    )
+    private volatile BookingLifecycleService bookingService;
+
+    @Reference(
+            cardinality = ReferenceCardinality.OPTIONAL,
+            policy = ReferencePolicy.DYNAMIC,
+            policyOption = ReferencePolicyOption.GREEDY
+    )
+    private volatile ConfigurationAdmin configAdmin;
+
+    @Activate
+    protected void activate() {
+        System.out.println("[OSGi Demo CLI] Gogo commands registered under scope 'bms' (bms:status, bms:shows, bms:hold, bms:promo, bms:checkout, bms:cancel, bms:demo, bms:reconfig)");
+    }
+
+    public String status() {
+        BookingLifecycleService svc = this.bookingService;
+        if (svc == null) {
+            return "[DEGRADED] Module 4 BookingLifecycleService is currently UNAVAILABLE (bundle stopped). Container remains healthy.";
+        }
+        PolicySnapshot p = svc.getPolicy();
+        return String.format(
+                "[ONLINE] Module 4 BookingLifecycleService BOUND | holdTtlSeconds=%ds | Refund tiers: >=%dh=%d%%, %d-%dh=%d%%, <%dh=%d%% | ConfigAdmin=%s",
+                p.holdTtlSeconds(), p.tierHighHours(), p.tierHighRefundPercent(),
+                p.tierMidHours(), p.tierHighHours(), p.tierMidRefundPercent(),
+                p.tierMidHours(), p.tierLowRefundPercent(),
+                (configAdmin != null ? "BOUND" : "UNAVAILABLE"));
+    }
+
+    public void shows() {
+        BookingLifecycleService svc = requireService();
+        if (svc == null) return;
+        for (ShowInfo show : svc.listShows()) {
+            long avail = show.seats().stream().filter(s -> s.available() && !s.held()).count();
+            long held = show.seats().stream().filter(SeatInfo::held).count();
+            long booked = show.seats().stream().filter(s -> !s.available()).count();
+            long food = show.seats().stream().filter(SeatInfo::foodAttached).count();
+            System.out.printf("Show #%d | %s @ %s (+%dh) | Available=%d Held=%d Booked=%d FoodAttached=%d%n",
+                    show.showId(), show.movieName(), show.theaterName(), show.hoursUntilShow(),
+                    avail, held, booked, food);
+        }
+    }
+
+    public void hold(int showId, String seatsCsv) {
+        BookingLifecycleService svc = requireService();
+        if (svc == null) return;
+        try {
+            List<String> seats = Arrays.stream(seatsCsv.split(",")).map(String::trim).toList();
+            SeatHoldDto dto = svc.createSeatHold(1, showId, seats, null);
+            System.out.printf("[M4.1 HOLD] Token=%s | Show=#%d | Seats=%s | Subtotal=RM %s | Status=%s | Expires=%s%n",
+                    dto.holdToken(), dto.showId(), dto.seatNumbers(), dto.seatSubtotal(), dto.status(), dto.expiresAt());
+        } catch (Exception ex) {
+            System.out.println("[M4.1 HOLD REJECTED] " + ex.getMessage());
+        }
+    }
+
+    public void release(String holdToken) {
+        BookingLifecycleService svc = requireService();
+        if (svc == null) return;
+        try {
+            SeatHoldDto dto = svc.releaseSeatHold(holdToken);
+            System.out.printf("[M4.1 RELEASE] Token=%s | Status=%s%n", dto.holdToken(), dto.status());
+        } catch (Exception ex) {
+            System.out.println("[M4.1 RELEASE ERROR] " + ex.getMessage());
+        }
+    }
+
+    public void promo(String code, double subtotal, boolean hasCombo) {
+        BookingLifecycleService svc = requireService();
+        if (svc == null) return;
+        PromoCheckResult res = svc.validatePromo(code, BigDecimal.valueOf(subtotal), hasCombo);
+        System.out.printf("[M4.2 PROMO] Code=%s | Valid=%s | Error=%s | Discount=RM %s | Net=RM %s | %s%n",
+                res.code(), res.valid(), res.errorCode(), res.discountAmount(), res.netPayable(), res.message());
+    }
+
+    public void checkout(String holdToken, String method, String paymentDetails, String promoCode, String comboCode) {
+        BookingLifecycleService svc = requireService();
+        if (svc == null) return;
+        try {
+            Map<String, Integer> combos = (comboCode == null || comboCode.isBlank() || "NONE".equalsIgnoreCase(comboCode))
+                    ? Map.of()
+                    : Map.of(comboCode.trim(), 1);
+            String promo = ("NONE".equalsIgnoreCase(promoCode)) ? null : promoCode;
+            CheckoutReceipt r = svc.checkout(holdToken, method, paymentDetails, promo, combos);
+            System.out.printf("[M4.3/M4.5 CHECKOUT] Ref=%s | Seats=%s | Combo=%s (foodAttached=%s) | Promo=%s (-RM %s) | Paid=RM %s via %s (%s)%n",
+                    r.bookingReference(), r.seatNumbers(), r.comboSummary(), r.foodAttached(),
+                    r.promoCode(), r.discountAmount(), r.totalPaid(), r.paymentMethod(), r.paymentReference());
+            System.out.println("  QR Payload: " + r.qrPayload());
+            System.out.println("  Notice: " + r.sandboxNotice());
+        } catch (Exception ex) {
+            System.out.println("[M4.3 CHECKOUT FAILED] " + ex.getMessage());
+        }
+    }
+
+    public void cancel(String bookingRef) {
+        BookingLifecycleService svc = requireService();
+        if (svc == null) return;
+        try {
+            CancelReceipt r = svc.cancelBooking(bookingRef, "Cancelled via OSGi Gogo CLI");
+            System.out.printf("[M4.4 CANCEL] Ref=%s | Tier=%s | Basis=RM %s | Refund=RM %s (%s) | Released=%s (foodFlagReset=%s)%n",
+                    r.bookingReference(), r.refundTierLabel(), r.totalPaidBasis(), r.refundAmount(),
+                    r.refundReference(), r.releasedSeats(), r.foodFlagReset());
+        } catch (Exception ex) {
+            System.out.println("[M4.4 CANCEL ERROR] " + ex.getMessage());
+        }
+    }
+
+    public void reconfig(long holdTtlSeconds, int tierHighPct, int tierMidPct) {
+        ConfigurationAdmin ca = this.configAdmin;
+        if (ca == null) {
+            System.out.println("[CONFIG ERROR] OSGi ConfigurationAdmin service is unavailable.");
+            return;
+        }
+        try {
+            // Mandatory 2-arg getConfiguration(pid, "?") so location is wildcarded and module4-booking receives @Modified!
+            Configuration cfg = ca.getConfiguration(MODULE4_PID, "?");
+            Dictionary<String, Object> props = new Hashtable<>();
+            props.put("holdTtlSeconds", holdTtlSeconds);
+            props.put("tierHighRefundPercent", tierHighPct);
+            props.put("tierMidRefundPercent", tierMidPct);
+            cfg.update(props);
+            long deadline = System.currentTimeMillis() + 1500;
+            while (System.currentTimeMillis() < deadline) {
+                BookingLifecycleService svc = this.bookingService;
+                if (svc != null && svc.getPolicy().holdTtlSeconds() == holdTtlSeconds
+                        && svc.getPolicy().tierHighRefundPercent() == tierHighPct) {
+                    break;
+                }
+                Thread.sleep(30);
+            }
+            System.out.printf("[CONFIGADMIN] Updated PID %s -> holdTtlSeconds=%d, tierHighRefundPercent=%d%%, tierMidRefundPercent=%d%%%n",
+                    MODULE4_PID, holdTtlSeconds, tierHighPct, tierMidPct);
+        } catch (Exception ex) {
+            System.out.println("[CONFIG ERROR] " + ex.getMessage());
+        }
+    }
+
+    public void demo() {
+        BookingLifecycleService svc = requireService();
+        if (svc == null) return;
+        System.out.println("=== BookMyShow Extended OSGi Module 4 End-to-End Demo (M4.1 - M4.5) ===");
+        System.out.println(status());
+        shows();
+        SeatHoldDto hold = svc.createSeatHold(1, 1, List.of("2E", "2F"), null);
+        System.out.printf("1) [M4.1] Acquired Seat Hold %s for seats %s (Subtotal RM %s)%n",
+                hold.holdToken(), hold.seatNumbers(), hold.seatSubtotal());
+
+        PromoCheckResult neg = svc.validatePromo("EXPIRED50", new BigDecimal("84.00"), true);
+        System.out.printf("2) [M4.2 Neg] EXPIRED50 -> valid=%s errorCode=%s%n", neg.valid(), neg.errorCode());
+        PromoCheckResult pos = svc.validatePromo("COMBO15", new BigDecimal("84.00"), true);
+        System.out.printf("3) [M4.2 Pos] COMBO15 -> valid=%s discount=RM %s net=RM %s%n", pos.valid(), pos.discountAmount(), pos.netPayable());
+
+        CheckoutReceipt receipt = svc.checkout(hold.holdToken(), "FPX", "FPX-MBB-7788", "COMBO15", Map.of("COMBO_COUPLE", 1));
+        System.out.printf("4) [M4.3 + M4.5] Confirmed %s | Seats=%s | Combo=%s | ShowSeat.isFoodAttached=%s | TotalPaid=RM %s%n",
+                receipt.bookingReference(), receipt.seatNumbers(), receipt.comboSummary(), receipt.foodAttached(), receipt.totalPaid());
+        System.out.println("   QR Receipt: " + receipt.qrPayload());
+
+        CancelReceipt cancel = svc.cancelBooking(receipt.bookingReference(), "Live OSGi demo cancellation");
+        System.out.printf("5) [M4.4] Cancelled %s | Tier=%s | Basis=RM %s -> Refund=RM %s | Released=%s (foodAttached reset=%s)%n",
+                cancel.bookingReference(), cancel.refundTierLabel(), cancel.totalPaidBasis(), cancel.refundAmount(),
+                cancel.releasedSeats(), cancel.foodFlagReset());
+        System.out.println("=== OSGi Module 4 Demo Complete ===");
+    }
+
+    private BookingLifecycleService requireService() {
+        BookingLifecycleService svc = this.bookingService;
+        if (svc == null) {
+            System.out.println("[DEGRADED] Module 4 BookingLifecycleService is currently UNAVAILABLE (bundle stopped).");
+        }
+        return svc;
+    }
+}

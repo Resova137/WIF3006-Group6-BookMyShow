@@ -1,0 +1,696 @@
+package com.example.bookmyshow.module4.service;
+
+import com.example.bookmyshow.Models.Show;
+import com.example.bookmyshow.Models.ShowSeat;
+import com.example.bookmyshow.Models.Ticket;
+import com.example.bookmyshow.Models.User;
+import com.example.bookmyshow.Repository.ShowRepository;
+import com.example.bookmyshow.Repository.TicketRepository;
+import com.example.bookmyshow.Repository.UserRepository;
+import com.example.bookmyshow.module4.config.BookingPolicyProperties;
+import com.example.bookmyshow.module4.dto.*;
+import com.example.bookmyshow.module4.enums.*;
+import com.example.bookmyshow.module4.exception.BookingConflictException;
+import com.example.bookmyshow.module4.exception.BusinessValidationException;
+import com.example.bookmyshow.module4.exception.ResourceNotFoundException;
+import com.example.bookmyshow.module4.exception.SimulatedPaymentDeclinedException;
+import com.example.bookmyshow.module4.model.BookingOrder;
+import com.example.bookmyshow.module4.model.ConcessionItem;
+import com.example.bookmyshow.module4.model.PromoCode;
+import com.example.bookmyshow.module4.model.SeatHold;
+import com.example.bookmyshow.module4.repository.*;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.*;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import java.util.stream.Collectors;
+
+@Service
+public class BookingLifecycleServiceImpl implements BookingLifecycleService {
+
+    private static final String SANDBOX_NOTICE = "[SIMULATED / SANDBOX] No real financial transaction occurred.";
+    private static final DateTimeFormatter REF_DATE_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+
+    private final ShowRepository showRepository;
+    private final UserRepository userRepository;
+    private final TicketRepository ticketRepository;
+    private final ShowSeatRepository showSeatRepository;
+    private final SeatHoldRepository seatHoldRepository;
+    private final PromoCodeRepository promoCodeRepository;
+    private final ConcessionItemRepository concessionItemRepository;
+    private final BookingOrderRepository bookingOrderRepository;
+    private final QrCodeGenerator qrCodeGenerator;
+    private final BookingPolicyProperties policy;
+    private final Clock clock;
+
+    public BookingLifecycleServiceImpl(
+            ShowRepository showRepository,
+            UserRepository userRepository,
+            TicketRepository ticketRepository,
+            ShowSeatRepository showSeatRepository,
+            SeatHoldRepository seatHoldRepository,
+            PromoCodeRepository promoCodeRepository,
+            ConcessionItemRepository concessionItemRepository,
+            BookingOrderRepository bookingOrderRepository,
+            QrCodeGenerator qrCodeGenerator,
+            BookingPolicyProperties policy,
+            Clock clock) {
+        this.showRepository = showRepository;
+        this.userRepository = userRepository;
+        this.ticketRepository = ticketRepository;
+        this.showSeatRepository = showSeatRepository;
+        this.seatHoldRepository = seatHoldRepository;
+        this.promoCodeRepository = promoCodeRepository;
+        this.concessionItemRepository = concessionItemRepository;
+        this.bookingOrderRepository = bookingOrderRepository;
+        this.qrCodeGenerator = qrCodeGenerator;
+        this.policy = policy;
+        this.clock = clock;
+    }
+
+    @Override
+    @Transactional
+    public SeatHoldResponse createSeatHold(SeatHoldRequest request) {
+        userRepository.findById(request.getUserId())
+                .orElseThrow(() -> new ResourceNotFoundException("USER_NOT_FOUND",
+                        "User not found: " + request.getUserId()));
+
+        Show show = showRepository.findById(request.getShowId())
+                .orElseThrow(() -> new ResourceNotFoundException("SHOW_NOT_FOUND",
+                        "Show not found: " + request.getShowId()));
+
+        List<String> requestedSeats = normaliseSeats(request.getSeatNumbers());
+        if (requestedSeats.isEmpty()) {
+            throw new BusinessValidationException("EMPTY_SEATS", "At least one valid seat number is required.");
+        }
+
+        // Acquire pessimistic write locks on requested ShowSeat rows in sorted order to prevent deadlocks and double-booking.
+        List<ShowSeat> lockedSeats = showSeatRepository.findByShowIdAndSeatNoInForUpdate(show.getId(), requestedSeats);
+        if (lockedSeats.size() != requestedSeats.size()) {
+            Set<String> found = lockedSeats.stream().map(ShowSeat::getSeatNo).collect(Collectors.toSet());
+            List<String> missing = requestedSeats.stream().filter(s -> !found.contains(s)).toList();
+            throw new BusinessValidationException("INVALID_SEAT_NO",
+                    "Requested seat(s) do not exist for show " + show.getId() + ": " + String.join(", ", missing));
+        }
+
+        LocalDateTime now = LocalDateTime.now(clock);
+
+        // Lazy expiry sweep for this show before checking conflicts.
+        List<SeatHold> activeHolds = seatHoldRepository.findByShowIdAndStatus(show.getId(), HoldStatus.ACTIVE);
+        Set<String> activelyHeldSeats = new HashSet<>();
+        for (SeatHold hold : activeHolds) {
+            if (!hold.getExpiresAt().isAfter(now)) {
+                hold.setStatus(HoldStatus.EXPIRED);
+                seatHoldRepository.save(hold);
+            } else {
+                activelyHeldSeats.addAll(parseSeats(hold.getSeatNumbers()));
+            }
+        }
+
+        // Reject atomically without partial locking if any requested seat is already booked or actively held.
+        List<String> conflictingSeats = new ArrayList<>();
+        BigDecimal subtotal = BigDecimal.ZERO;
+        for (ShowSeat seat : lockedSeats) {
+            if (!seat.isAvailable() || activelyHeldSeats.contains(seat.getSeatNo())) {
+                conflictingSeats.add(seat.getSeatNo());
+            }
+            subtotal = subtotal.add(BigDecimal.valueOf(seat.getPrice()));
+        }
+        if (!conflictingSeats.isEmpty()) {
+            throw new BookingConflictException("SEAT_CONFLICT",
+                    "One or more requested seats are already booked or held: " + String.join(", ", conflictingSeats));
+        }
+
+        long ttlSeconds = policy.getHoldTtlSeconds();
+        if (request.getTtlSecondsOverride() != null) {
+            long override = request.getTtlSecondsOverride();
+            if (override < 1 || override > 1800) {
+                throw new BusinessValidationException("INVALID_TTL", "ttlSecondsOverride must be between 1 and 1800 seconds.");
+            }
+            ttlSeconds = override;
+        }
+
+        String holdToken = "HOLD-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+        SeatHold hold = SeatHold.builder()
+                .holdToken(holdToken)
+                .userId(request.getUserId())
+                .showId(show.getId())
+                .seatNumbers(String.join(",", requestedSeats))
+                .seatSubtotal(subtotal.setScale(2, RoundingMode.HALF_UP))
+                .status(HoldStatus.ACTIVE)
+                .createdAt(now)
+                .expiresAt(now.plusSeconds(ttlSeconds))
+                .build();
+
+        seatHoldRepository.saveAndFlush(hold);
+
+        return toHoldResponse(hold, show, now, "Seats locked atomically for " + ttlSeconds + " seconds.");
+    }
+
+    @Override
+    @Transactional
+    public SeatHoldResponse getSeatHold(String holdToken) {
+        SeatHold hold = seatHoldRepository.findByHoldToken(holdToken)
+                .orElseThrow(() -> new ResourceNotFoundException("HOLD_NOT_FOUND", "Seat hold not found: " + holdToken));
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (hold.getStatus() == HoldStatus.ACTIVE && !hold.getExpiresAt().isAfter(now)) {
+            hold.setStatus(HoldStatus.EXPIRED);
+            seatHoldRepository.save(hold);
+        }
+        Show show = showRepository.findById(hold.getShowId()).orElse(null);
+        String msg = hold.getStatus() == HoldStatus.EXPIRED
+                ? "Seat hold expired automatically and seats have been released."
+                : "Current seat hold status: " + hold.getStatus();
+        return toHoldResponse(hold, show, now, msg);
+    }
+
+    @Override
+    @Transactional
+    public SeatHoldResponse releaseSeatHold(String holdToken) {
+        SeatHold hold = seatHoldRepository.findByHoldToken(holdToken)
+                .orElseThrow(() -> new ResourceNotFoundException("HOLD_NOT_FOUND", "Seat hold not found: " + holdToken));
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (hold.getStatus() == HoldStatus.CONFIRMED) {
+            throw new BookingConflictException("HOLD_ALREADY_CONFIRMED",
+                    "Cannot release hold " + holdToken + " because it has already been confirmed into a booking.");
+        }
+        if (hold.getStatus() == HoldStatus.ACTIVE) {
+            hold.setStatus(hold.getExpiresAt().isAfter(now) ? HoldStatus.RELEASED : HoldStatus.EXPIRED);
+            seatHoldRepository.save(hold);
+        }
+        Show show = showRepository.findById(hold.getShowId()).orElse(null);
+        return toHoldResponse(hold, show, now, "Seat hold released and seats restored to AVAILABLE.");
+    }
+
+    @Override
+    @Transactional
+    public int expireStaleHolds() {
+        LocalDateTime now = LocalDateTime.now(clock);
+        List<SeatHold> stale = seatHoldRepository.findByStatusAndExpiresAtBefore(HoldStatus.ACTIVE, now);
+        for (SeatHold hold : stale) {
+            hold.setStatus(HoldStatus.EXPIRED);
+        }
+        if (!stale.isEmpty()) {
+            seatHoldRepository.saveAll(stale);
+        }
+        return stale.size();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PromoValidationResponse validatePromo(PromoValidationRequest request) {
+        BigDecimal subtotal = request.getSubtotal() == null
+                ? BigDecimal.ZERO
+                : request.getSubtotal().setScale(2, RoundingMode.HALF_UP);
+        String code = request.getCode() == null ? "" : request.getCode().trim().toUpperCase(Locale.ROOT);
+        LocalDateTime now = LocalDateTime.now(clock);
+
+        Optional<PromoCode> promoOpt = promoCodeRepository.findByCodeIgnoreCase(code);
+        if (promoOpt.isEmpty()) {
+            return invalidPromo(code, "PROMO_NOT_FOUND", "Promo code '" + code + "' does not exist.", subtotal);
+        }
+        return evaluatePromo(promoOpt.get(), subtotal, request.isHasCombo(), now);
+    }
+
+    @Override
+    @Transactional
+    public CheckoutResponse checkout(CheckoutRequest request) {
+        SeatHold hold = seatHoldRepository.findByHoldToken(request.getHoldToken())
+                .orElseThrow(() -> new ResourceNotFoundException("HOLD_NOT_FOUND",
+                        "Seat hold not found: " + request.getHoldToken()));
+
+        LocalDateTime now = LocalDateTime.now(clock);
+
+        if (hold.getStatus() == HoldStatus.ACTIVE && !hold.getExpiresAt().isAfter(now)) {
+            hold.setStatus(HoldStatus.EXPIRED);
+            seatHoldRepository.save(hold);
+        }
+
+        if (hold.getStatus() == HoldStatus.EXPIRED) {
+            throw new BookingConflictException("HOLD_EXPIRED",
+                    "Seat hold " + hold.getHoldToken() + " has expired. Please select seats again.");
+        }
+        if (hold.getStatus() == HoldStatus.RELEASED) {
+            throw new BookingConflictException("HOLD_RELEASED",
+                    "Seat hold " + hold.getHoldToken() + " was released before checkout.");
+        }
+        if (hold.getStatus() == HoldStatus.CONFIRMED) {
+            throw new BookingConflictException("HOLD_ALREADY_CONFIRMED",
+                    "Seat hold " + hold.getHoldToken() + " has already been checked out.");
+        }
+
+        User user = userRepository.findById(hold.getUserId())
+                .orElseThrow(() -> new ResourceNotFoundException("USER_NOT_FOUND", "User not found: " + hold.getUserId()));
+        Show show = showRepository.findById(hold.getShowId())
+                .orElseThrow(() -> new ResourceNotFoundException("SHOW_NOT_FOUND", "Show not found: " + hold.getShowId()));
+
+        List<String> seats = parseSeats(hold.getSeatNumbers());
+        List<ShowSeat> lockedSeats = showSeatRepository.findByShowIdAndSeatNoInForUpdate(show.getId(), seats);
+        for (ShowSeat seat : lockedSeats) {
+            if (!seat.isAvailable()) {
+                throw new BookingConflictException("SEAT_UNAVAILABLE",
+                        "Seat " + seat.getSeatNo() + " is no longer available for confirmation.");
+            }
+        }
+
+        // M4.5: Calculate F&B combo bundle total and summary
+        BigDecimal comboTotal = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        List<String> comboLabels = new ArrayList<>();
+        boolean hasCombo = false;
+        if (request.getCombos() != null && !request.getCombos().isEmpty()) {
+            for (ComboOrderItem item : request.getCombos()) {
+                ConcessionItem concession = concessionItemRepository.findByCodeIgnoreCase(item.getCode().trim())
+                        .orElseThrow(() -> new BusinessValidationException("COMBO_NOT_FOUND",
+                                "Concession combo not found: " + item.getCode()));
+                if (!concession.isAvailable()) {
+                    throw new BusinessValidationException("COMBO_UNAVAILABLE",
+                            "Concession combo is currently unavailable: " + concession.getCode());
+                }
+                BigDecimal lineTotal = concession.getUnitPrice().multiply(BigDecimal.valueOf(item.getQuantity()));
+                comboTotal = comboTotal.add(lineTotal);
+                comboLabels.add(concession.getCode() + " x" + item.getQuantity());
+                hasCombo = true;
+            }
+        }
+        comboTotal = comboTotal.setScale(2, RoundingMode.HALF_UP);
+        String comboSummary = hasCombo ? String.join(", ", comboLabels) : "None";
+
+        BigDecimal seatSubtotal = hold.getSeatSubtotal().setScale(2, RoundingMode.HALF_UP);
+        BigDecimal grossSubtotal = seatSubtotal.add(comboTotal).setScale(2, RoundingMode.HALF_UP);
+
+        // M4.2: Validate & consume promo code if supplied
+        String appliedPromoCode = null;
+        BigDecimal discountAmount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        PromoCode promoEntity = null;
+        if (request.getPromoCode() != null && !request.getPromoCode().isBlank()) {
+            String code = request.getPromoCode().trim().toUpperCase(Locale.ROOT);
+            promoEntity = promoCodeRepository.findByCodeIgnoreCase(code)
+                    .orElseThrow(() -> new BusinessValidationException("PROMO_NOT_FOUND",
+                            "Promo code '" + code + "' does not exist."));
+            PromoValidationResponse eval = evaluatePromo(promoEntity, grossSubtotal, hasCombo, now);
+            if (!eval.isValid()) {
+                throw new BusinessValidationException(eval.getErrorCode(), eval.getMessage());
+            }
+            appliedPromoCode = promoEntity.getCode();
+            discountAmount = eval.getDiscountAmount();
+        }
+
+        BigDecimal totalPaid = grossSubtotal.subtract(discountAmount).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+
+        // M4.3: Simulated / Sandbox payment gateway (CARD / FPX / EWALLET)
+        String details = request.getPaymentDetails() == null ? "" : request.getPaymentDetails().trim();
+        if (details.endsWith("0000") || details.toUpperCase(Locale.ROOT).contains("DECLINE")) {
+            throw new SimulatedPaymentDeclinedException("SIMULATED_PAYMENT_DECLINED",
+                    SANDBOX_NOTICE + " Payment via " + request.getPaymentMethod()
+                            + " was declined by the sandbox gateway. Your seat hold remains active for retry.");
+        }
+
+        String bookingRef = "BMS-" + now.format(REF_DATE_FMT) + "-" + UUID.randomUUID().toString().substring(0, 4).toUpperCase(Locale.ROOT);
+        String paymentRef = "SIM-" + request.getPaymentMethod().name() + "-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+
+        // Mark seats permanently booked and set exact upstream field ShowSeat.isFoodAttached via setFoodAttached(hasCombo)
+        for (ShowSeat seat : lockedSeats) {
+            seat.setAvailable(false);
+            seat.setFoodAttached(hasCombo);
+        }
+        showSeatRepository.saveAll(lockedSeats);
+
+        if (promoEntity != null) {
+            promoEntity.setUsedCount(promoEntity.getUsedCount() + 1);
+            promoCodeRepository.save(promoEntity);
+        }
+
+        // Persist upstream Ticket record so existing endpoints (/movie/totalCollection) remain consistent
+        Ticket ticket = new Ticket();
+        ticket.setTotalTicketsPrice(totalPaid.setScale(0, RoundingMode.HALF_UP).intValue());
+        ticket.setBookedSeats(String.join(", ", seats));
+        ticket.setShow(show);
+        ticket.setUser(user);
+        ticket = ticketRepository.save(ticket);
+
+        hold.setStatus(HoldStatus.CONFIRMED);
+        seatHoldRepository.save(hold);
+
+        LocalDateTime showDateTime = extractShowDateTime(show);
+        String qrPayload = String.format(
+                "BOOKMYSHOW-ETICKET|REF=%s|SHOW=%d|MOVIE=%s|SEATS=%s|COMBO=%s|PAID=RM%s|METHOD=%s|SANDBOX=TRUE",
+                bookingRef, show.getId(), show.getMovie().getMovieName(),
+                String.join(",", seats), comboSummary, totalPaid.toPlainString(), request.getPaymentMethod().name());
+        String qrImageBase64 = qrCodeGenerator.generatePngDataUri(qrPayload, 220);
+
+        BookingOrder order = BookingOrder.builder()
+                .bookingReference(bookingRef)
+                .holdToken(hold.getHoldToken())
+                .ticketId(ticket.getId())
+                .userId(user.getId())
+                .showId(show.getId())
+                .movieName(show.getMovie().getMovieName())
+                .theaterName(show.getTheater().getName())
+                .showDateTime(showDateTime)
+                .seatNumbers(String.join(",", seats))
+                .seatSubtotal(seatSubtotal)
+                .comboSummary(comboSummary)
+                .comboTotal(comboTotal)
+                .foodAttached(hasCombo)
+                .promoCode(appliedPromoCode)
+                .discountAmount(discountAmount)
+                .totalPaid(totalPaid)
+                .paymentMethod(request.getPaymentMethod())
+                .paymentStatus(PaymentStatus.SIMULATED_SUCCESS)
+                .paymentReference(paymentRef)
+                .qrPayload(qrPayload)
+                .qrImageBase64(qrImageBase64)
+                .status(BookingStatus.CONFIRMED)
+                .createdAt(now)
+                .build();
+
+        bookingOrderRepository.save(order);
+        return toCheckoutResponse(order);
+    }
+
+    @Override
+    @Transactional
+    public CancelBookingResponse cancelBooking(String bookingReference, CancelBookingRequest request) {
+        BookingOrder order = bookingOrderRepository.findByBookingReference(bookingReference)
+                .orElseThrow(() -> new ResourceNotFoundException("BOOKING_NOT_FOUND",
+                        "Booking not found: " + bookingReference));
+
+        if (order.getStatus() == BookingStatus.CANCELLED) {
+            throw new BookingConflictException("BOOKING_ALREADY_CANCELLED",
+                    "Booking " + bookingReference + " has already been cancelled.");
+        }
+
+        LocalDateTime now = LocalDateTime.now(clock);
+        long minutesBeforeShow = Duration.between(now, order.getShowDateTime()).toMinutes();
+        long hoursBeforeShow = Math.max(0, minutesBeforeShow / 60);
+
+        int refundPercent;
+        String tierLabel;
+        if (minutesBeforeShow >= policy.getTierHighHours() * 60) {
+            refundPercent = policy.getTierHighRefundPercent();
+            tierLabel = ">=" + policy.getTierHighHours() + "h (" + refundPercent + "% refund)";
+        } else if (minutesBeforeShow >= policy.getTierMidHours() * 60) {
+            refundPercent = policy.getTierMidRefundPercent();
+            tierLabel = policy.getTierMidHours() + "-" + policy.getTierHighHours() + "h (" + refundPercent + "% refund)";
+        } else {
+            refundPercent = policy.getTierLowRefundPercent();
+            tierLabel = "<" + policy.getTierMidHours() + "h (" + refundPercent + "% refund)";
+        }
+
+        // Consistent refund basis across Spring Boot and OSGi: actual total paid including F&B combos.
+        BigDecimal totalPaidBasis = order.getTotalPaid().setScale(2, RoundingMode.HALF_UP);
+        BigDecimal refundAmount = totalPaidBasis
+                .multiply(BigDecimal.valueOf(refundPercent))
+                .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+
+        String refundRef = "REFUND-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+
+        List<String> seats = parseSeats(order.getSeatNumbers());
+        List<ShowSeat> lockedSeats = showSeatRepository.findByShowIdAndSeatNoInForUpdate(order.getShowId(), seats);
+        for (ShowSeat seat : lockedSeats) {
+            seat.setAvailable(true);
+            seat.setFoodAttached(false);
+        }
+        showSeatRepository.saveAll(lockedSeats);
+
+        order.setStatus(BookingStatus.CANCELLED);
+        order.setRefundPercent(refundPercent);
+        order.setRefundAmount(refundAmount);
+        order.setRefundReference(refundRef);
+        order.setCancelledAt(now);
+        bookingOrderRepository.save(order);
+
+        return CancelBookingResponse.builder()
+                .bookingReference(order.getBookingReference())
+                .status(order.getStatus())
+                .hoursBeforeShow(hoursBeforeShow)
+                .refundTierLabel(tierLabel)
+                .refundPercent(refundPercent)
+                .totalPaidBasis(totalPaidBasis)
+                .refundAmount(refundAmount)
+                .refundReference(refundRef)
+                .releasedSeats(seats)
+                .seatsFoodFlagReset(true)
+                .cancelledAt(now)
+                .message(SANDBOX_NOTICE + " Booking cancelled (" + tierLabel + "). Refund RM "
+                        + refundAmount.toPlainString() + " issued and seats released.")
+                .build();
+    }
+
+    @Override
+    @Transactional
+    public List<ShowSummaryResponse> listShows() {
+        expireStaleHolds();
+        LocalDateTime now = LocalDateTime.now(clock);
+        List<Show> shows = showRepository.findAll();
+        List<ShowSummaryResponse> result = new ArrayList<>();
+
+        for (Show show : shows) {
+            Set<String> heldSeats = new HashSet<>();
+            for (SeatHold hold : seatHoldRepository.findByShowIdAndStatus(show.getId(), HoldStatus.ACTIVE)) {
+                if (hold.getExpiresAt().isAfter(now)) {
+                    heldSeats.addAll(parseSeats(hold.getSeatNumbers()));
+                }
+            }
+
+            List<SeatStatusDto> seatDtos = showSeatRepository.findByShowIdOrderBySeatNoAsc(show.getId()).stream()
+                    .map(s -> {
+                        boolean held = s.isAvailable() && heldSeats.contains(s.getSeatNo());
+                        String state = !s.isAvailable() ? "BOOKED" : (held ? "HELD" : "AVAILABLE");
+                        return SeatStatusDto.builder()
+                                .seatNo(s.getSeatNo())
+                                .seatType(s.getSeatType())
+                                .price(s.getPrice())
+                                .available(s.isAvailable())
+                                .held(held)
+                                .foodAttached(s.isFoodAttached())
+                                .displayState(state)
+                                .build();
+                    })
+                    .toList();
+
+            LocalDateTime showDt = extractShowDateTime(show);
+            long minutesUntil = Duration.between(now, showDt).toMinutes();
+            long hoursUntil = Math.max(0, minutesUntil / 60);
+            String tier = minutesUntil >= policy.getTierHighHours() * 60
+                    ? policy.getTierHighRefundPercent() + "% (>=" + policy.getTierHighHours() + "h)"
+                    : (minutesUntil >= policy.getTierMidHours() * 60
+                    ? policy.getTierMidRefundPercent() + "% (" + policy.getTierMidHours() + "-" + policy.getTierHighHours() + "h)"
+                    : policy.getTierLowRefundPercent() + "% (<" + policy.getTierMidHours() + "h)");
+
+            result.add(ShowSummaryResponse.builder()
+                    .showId(show.getId())
+                    .movieName(show.getMovie().getMovieName())
+                    .theaterName(show.getTheater().getName())
+                    .location(show.getTheater().getLocation())
+                    .showDateTime(showDt)
+                    .hoursUntilShow(hoursUntil)
+                    .expectedRefundTier(tier)
+                    .seats(seatDtos)
+                    .build());
+        }
+        return result;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> listUsers() {
+        return userRepository.findAll().stream().map(u -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", u.getId());
+            m.put("name", u.getName());
+            m.put("email", u.getEmail());
+            m.put("age", u.getAge());
+            return m;
+        }).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ConcessionItem> listConcessions() {
+        return concessionItemRepository.findByAvailableTrueOrderByUnitPriceAsc();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PromoCode> listPromoCodes() {
+        return promoCodeRepository.findAll();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<CheckoutResponse> listBookings() {
+        return bookingOrderRepository.findAllByOrderByCreatedAtDesc().stream()
+                .map(this::toCheckoutResponse)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CheckoutResponse getBooking(String bookingReference) {
+        BookingOrder order = bookingOrderRepository.findByBookingReference(bookingReference)
+                .orElseThrow(() -> new ResourceNotFoundException("BOOKING_NOT_FOUND",
+                        "Booking not found: " + bookingReference));
+        return toCheckoutResponse(order);
+    }
+
+    @Override
+    public Map<String, Object> getPolicySummary() {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("holdTtlSeconds", policy.getHoldTtlSeconds());
+        map.put("holdCleanupIntervalMs", policy.getHoldCleanupIntervalMs());
+        map.put("tierHighHours", policy.getTierHighHours());
+        map.put("tierHighRefundPercent", policy.getTierHighRefundPercent());
+        map.put("tierMidHours", policy.getTierMidHours());
+        map.put("tierMidRefundPercent", policy.getTierMidRefundPercent());
+        map.put("tierLowRefundPercent", policy.getTierLowRefundPercent());
+        map.put("refundBasis", "Total amount paid (including F&B concessions after promo discount)");
+        return map;
+    }
+
+    private PromoValidationResponse evaluatePromo(PromoCode promo, BigDecimal subtotal, boolean hasCombo, LocalDateTime now) {
+        if (!promo.isActive()) {
+            return invalidPromo(promo.getCode(), "PROMO_INACTIVE", "Promo code is currently disabled.", subtotal);
+        }
+        if (now.isBefore(promo.getValidFrom()) || now.isAfter(promo.getValidUntil())) {
+            return invalidPromo(promo.getCode(), "PROMO_EXPIRED", "Promo code is outside its validity window.", subtotal);
+        }
+        if (promo.getUsedCount() >= promo.getMaxUses()) {
+            return invalidPromo(promo.getCode(), "PROMO_QUOTA_EXHAUSTED", "Promo code usage quota has been reached.", subtotal);
+        }
+        if (promo.isRequiresCombo() && !hasCombo) {
+            return invalidPromo(promo.getCode(), "COMBO_REQUIRED",
+                    "Promo code '" + promo.getCode() + "' requires at least one F&B combo add-on.", subtotal);
+        }
+        if (subtotal.compareTo(promo.getMinSpend()) < 0) {
+            return invalidPromo(promo.getCode(), "MIN_SPEND_NOT_MET",
+                    "Minimum spend of RM " + promo.getMinSpend().setScale(2, RoundingMode.HALF_UP) + " is required.", subtotal);
+        }
+
+        BigDecimal discount;
+        if (promo.getDiscountType() == DiscountType.PERCENTAGE) {
+            discount = subtotal.multiply(promo.getDiscountValue())
+                    .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+        } else {
+            discount = promo.getDiscountValue().setScale(2, RoundingMode.HALF_UP);
+        }
+        discount = discount.min(subtotal).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal net = subtotal.subtract(discount).setScale(2, RoundingMode.HALF_UP);
+
+        return PromoValidationResponse.builder()
+                .code(promo.getCode())
+                .valid(true)
+                .errorCode(null)
+                .message("Promo applied: " + promo.getDescription())
+                .originalSubtotal(subtotal)
+                .discountAmount(discount)
+                .netPayable(net)
+                .build();
+    }
+
+    private PromoValidationResponse invalidPromo(String code, String errorCode, String message, BigDecimal subtotal) {
+        return PromoValidationResponse.builder()
+                .code(code)
+                .valid(false)
+                .errorCode(errorCode)
+                .message(message)
+                .originalSubtotal(subtotal)
+                .discountAmount(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP))
+                .netPayable(subtotal)
+                .build();
+    }
+
+    private SeatHoldResponse toHoldResponse(SeatHold hold, Show show, LocalDateTime now, String message) {
+        long remaining = hold.getStatus() == HoldStatus.ACTIVE
+                ? Math.max(0, Duration.between(now, hold.getExpiresAt()).getSeconds())
+                : 0;
+        return SeatHoldResponse.builder()
+                .holdToken(hold.getHoldToken())
+                .userId(hold.getUserId())
+                .showId(hold.getShowId())
+                .movieName(show != null ? show.getMovie().getMovieName() : null)
+                .theaterName(show != null ? show.getTheater().getName() : null)
+                .seatNumbers(parseSeats(hold.getSeatNumbers()))
+                .seatSubtotal(hold.getSeatSubtotal())
+                .status(hold.getStatus())
+                .createdAt(hold.getCreatedAt())
+                .expiresAt(hold.getExpiresAt())
+                .remainingSeconds(remaining)
+                .message(message)
+                .build();
+    }
+
+    private CheckoutResponse toCheckoutResponse(BookingOrder order) {
+        return CheckoutResponse.builder()
+                .bookingReference(order.getBookingReference())
+                .holdToken(order.getHoldToken())
+                .ticketId(order.getTicketId())
+                .userId(order.getUserId())
+                .showId(order.getShowId())
+                .movieName(order.getMovieName())
+                .theaterName(order.getTheaterName())
+                .showDateTime(order.getShowDateTime())
+                .seatNumbers(parseSeats(order.getSeatNumbers()))
+                .seatSubtotal(order.getSeatSubtotal())
+                .comboSummary(order.getComboSummary())
+                .comboTotal(order.getComboTotal())
+                .foodAttached(order.isFoodAttached())
+                .promoCode(order.getPromoCode())
+                .discountAmount(order.getDiscountAmount())
+                .totalPaid(order.getTotalPaid())
+                .paymentMethod(order.getPaymentMethod())
+                .paymentStatus(order.getPaymentStatus())
+                .paymentReference(order.getPaymentReference())
+                .sandboxNotice(SANDBOX_NOTICE)
+                .qrPayload(order.getQrPayload())
+                .qrImageBase64(order.getQrImageBase64())
+                .status(order.getStatus())
+                .createdAt(order.getCreatedAt())
+                .refundAmount(order.getRefundAmount())
+                .refundPercent(order.getRefundPercent())
+                .refundReference(order.getRefundReference())
+                .cancelledAt(order.getCancelledAt())
+                .build();
+    }
+
+    private LocalDateTime extractShowDateTime(Show show) {
+        Date d = show.getDate();
+        LocalDate localDate;
+        if (d instanceof java.sql.Date sqlDate) {
+            localDate = sqlDate.toLocalDate();
+        } else if (d != null) {
+            localDate = d.toInstant().atZone(clock.getZone()).toLocalDate();
+        } else {
+            localDate = LocalDate.now(clock);
+        }
+        LocalTime localTime = show.getTime() != null ? show.getTime() : LocalTime.NOON;
+        return LocalDateTime.of(localDate, localTime);
+    }
+
+    private List<String> normaliseSeats(List<String> raw) {
+        if (raw == null) {
+            return List.of();
+        }
+        return raw.stream()
+                .filter(Objects::nonNull)
+                .map(s -> s.trim().toUpperCase(Locale.ROOT))
+                .filter(s -> !s.isEmpty())
+                .distinct()
+                .sorted()
+                .toList();
+    }
+
+    private List<String> parseSeats(String csv) {
+        if (csv == null || csv.isBlank()) {
+            return List.of();
+        }
+        return Arrays.stream(csv.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .toList();
+    }
+}

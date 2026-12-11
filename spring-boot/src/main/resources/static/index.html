@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BookMyShow Extended — Group 6 Module 4 Demo (Spring Boot 3.1)</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --ink: #111827;
+      --muted: #4b5563;
+      --border: #d1d5db;
+      --accent: #1d4ed8;
+      --accent-dark: #1e40af;
+      --ok: #15803d;
+      --ok-bg: #dcfce7;
+      --warn: #b45309;
+      --warn-bg: #fef3c7;
+      --err: #b91c1c;
+      --err-bg: #fee2e2;
+      --seat-avail: #e0f2fe;
+      --seat-sel: #1d4ed8;
+      --seat-held: #fde68a;
+      --seat-booked: #e5e7eb;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      font-size: 14px;
+      line-height: 1.45;
+    }
+    header {
+      background: #0f172a;
+      color: #ffffff;
+      padding: 14px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    header h1 { margin: 0; font-size: 18px; font-weight: 700; }
+    header .sub { font-size: 12px; color: #cbd5e1; margin-top: 2px; }
+    header nav a {
+      color: #93c5fd;
+      text-decoration: none;
+      margin-left: 16px;
+      font-weight: 600;
+      font-size: 13px;
+    }
+    header nav a:hover { text-decoration: underline; }
+    .sandbox-banner {
+      background: #fef9c3;
+      border-bottom: 1px solid #facc15;
+      color: #713f12;
+      padding: 7px 24px;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    main {
+      max-width: 1240px;
+      margin: 16px auto 32px;
+      padding: 0 18px;
+      display: grid;
+      grid-template-columns: 1.15fr 1fr;
+      gap: 16px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+    }
+    .card h2 {
+      margin: 0 0 10px;
+      font-size: 15px;
+      border-bottom: 1px solid #e5e7eb;
+      padding-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: #e0e7ff;
+      color: #1e3a8a;
+    }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+    label { font-weight: 600; font-size: 12.5px; color: var(--muted); display: block; margin-bottom: 3px; }
+    select, input[type="text"], input[type="number"] {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 10px;
+      font-size: 13px;
+      background: #fff;
+      color: var(--ink);
+    }
+    button {
+      border: none;
+      border-radius: 6px;
+      padding: 8px 13px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      background: var(--accent);
+      color: #fff;
+    }
+    button:hover { background: var(--accent-dark); }
+    button.secondary { background: #475569; }
+    button.secondary:hover { background: #334155; }
+    button.danger { background: #dc2626; }
+    button.danger:hover { background: #b91c1c; }
+    button.ghost { background: #f1f5f9; color: var(--ink); border: 1px solid var(--border); padding: 4px 8px; font-size: 12px; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .screen-bar {
+      background: #1e293b;
+      color: #e2e8f0;
+      text-align: center;
+      font-size: 11px;
+      letter-spacing: 2px;
+      padding: 4px;
+      border-radius: 4px;
+      margin: 8px 0 10px;
+    }
+    .seat-grid {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .seat {
+      border: 1px solid #93c5fd;
+      border-radius: 6px;
+      padding: 7px 4px;
+      text-align: center;
+      cursor: pointer;
+      background: var(--seat-avail);
+      font-size: 12px;
+      font-weight: 700;
+      user-select: none;
+    }
+    .seat small { display: block; font-weight: 500; font-size: 10.5px; color: #334155; }
+    .seat.selected { background: var(--seat-sel); color: #fff; border-color: #1e3a8a; }
+    .seat.selected small { color: #dbeafe; }
+    .seat.held { background: var(--seat-held); border-color: #d97706; cursor: not-allowed; }
+    .seat.booked { background: var(--seat-booked); border-color: #9ca3af; color: #6b7280; cursor: not-allowed; }
+    .legend { display: flex; gap: 12px; font-size: 11.5px; color: var(--muted); margin-bottom: 10px; flex-wrap: wrap; }
+    .legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .dot { width: 12px; height: 12px; border-radius: 3px; display: inline-block; border: 1px solid #94a3b8; }
+    .status-box {
+      padding: 9px 12px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      margin-top: 8px;
+      border: 1px solid var(--border);
+      background: #f8fafc;
+    }
+    .status-box.ok { background: var(--ok-bg); border-color: #86efac; color: #14532d; }
+    .status-box.warn { background: var(--warn-bg); border-color: #fcd34d; color: #78350f; }
+    .status-box.err { background: var(--err-bg); border-color: #fca5a5; color: #7f1d1d; }
+    .combo-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+    .combo-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border: 1px solid #e5e7eb;
+      border-radius: 6px;
+      padding: 7px 10px;
+      background: #fafafa;
+    }
+    .ticket-card {
+      border: 2px dashed #1d4ed8;
+      border-radius: 8px;
+      padding: 12px;
+      background: #f8fafc;
+      display: grid;
+      grid-template-columns: 1fr 160px;
+      gap: 12px;
+      align-items: center;
+      margin-top: 10px;
+    }
+    .ticket-card img { width: 150px; height: 150px; border: 1px solid #cbd5e1; background: #fff; padding: 4px; border-radius: 4px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { border: 1px solid #e5e7eb; padding: 6px 8px; text-align: left; }
+    th { background: #f1f5f9; font-weight: 700; }
+    .full-width { grid-column: 1 / -1; }
+    .mono { font-family: Consolas, "Courier New", monospace; font-size: 12px; }
+  </style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>BookMyShow Extended — Module 4 Live Demo (Spring Boot 3.1)</h1>
+    <div class="sub">WIF3006 CBSE Group 6 | Niu Bingkun (22090512) — Booking Lifecycle, Simulated Checkout &amp; Concessions</div>
+  </div>
+  <nav>
+    <a href="/swagger-ui/index.html" target="_blank">Swagger OpenAPI UI</a>
+    <a href="/h2-console" target="_blank">H2 Console</a>
+    <a href="/api/v1/module4/policy" target="_blank">Policy JSON</a>
+  </nav>
+</header>
+<div class="sandbox-banner">
+  [SIMULATED / SANDBOX MODE] Payment gateways (CARD / FPX / EWALLET) and refunds run offline in sandbox mode. Use card/ref ending in "0000" or "DECLINE" to test declined payment handling.
+</div>
+
+<main>
+  <!-- Left Column: M4.1 Seat Hold & Seat Map -->
+  <section class="card">
+    <h2>
+      <span>1. Show Selection &amp; Timed Seat Hold (M4.1)</span>
+      <span class="badge">Pessimistic Lock + @Version</span>
+    </h2>
+
+    <div class="row">
+      <div style="flex:1; min-width:150px;">
+        <label for="userSelect">Customer</label>
+        <select id="userSelect" style="width:100%;"></select>
+      </div>
+      <div style="flex:2; min-width:240px;">
+        <label for="showSelect">Showtime (Refund Policy Tiers)</label>
+        <select id="showSelect" style="width:100%;"></select>
+      </div>
+      <div style="width:95px;">
+        <label for="ttlInput">Hold TTL (s)</label>
+        <input id="ttlInput" type="number" min="5" max="1800" value="300" style="width:100%;" />
+      </div>
+    </div>
+
+    <div class="screen-bar">CINEMA SCREEN</div>
+    <div id="seatGrid" class="seat-grid"></div>
+    <div class="legend">
+      <span><i class="dot" style="background:var(--seat-avail)"></i>Available</span>
+      <span><i class="dot" style="background:var(--seat-sel)"></i>Selected</span>
+      <span><i class="dot" style="background:var(--seat-held)"></i>Held (Active)</span>
+      <span><i class="dot" style="background:var(--seat-booked)"></i>Booked (F&amp;B badge = ShowSeat.foodAttached)</span>
+    </div>
+
+    <div class="row">
+      <button id="holdBtn" onclick="acquireHold()">Acquire Seat Hold (M4.1)</button>
+      <button id="releaseBtn" class="secondary" onclick="releaseHold()" disabled>Release Hold</button>
+      <button class="ghost" onclick="refreshAll()">Refresh Map</button>
+    </div>
+
+    <div id="holdStatus" class="status-box">Select one or more available seats, then click <strong>Acquire Seat Hold</strong>.</div>
+  </section>
+
+  <!-- Right Column: M4.5 Combos, M4.2 Promo, M4.3 Sandbox Checkout -->
+  <section class="card">
+    <h2>
+      <span>2. F&amp;B Combos (M4.5), Promo (M4.2) &amp; Sandbox Checkout (M4.3)</span>
+      <span class="badge">Offline ZXing QR</span>
+    </h2>
+
+    <label>F&amp;B Concession Combos (sets ShowSeat.isFoodAttached)</label>
+    <div id="comboList" class="combo-list"></div>
+
+    <label for="promoInput">Promo Code (M4.2)</label>
+    <div class="row">
+      <input id="promoInput" type="text" placeholder="e.g. WELCOME10 / COMBO15" style="flex:1;" />
+      <button class="secondary" onclick="validatePromo()">Validate Promo</button>
+    </div>
+    <div class="row" style="margin-top:-4px;">
+      <button class="ghost" onclick="setPromo('WELCOME10')">WELCOME10</button>
+      <button class="ghost" onclick="setPromo('WEEKEND20')">WEEKEND20</button>
+      <button class="ghost" onclick="setPromo('COMBO15')">COMBO15</button>
+      <button class="ghost" onclick="setPromo('EXPIRED50')">EXPIRED50 (Neg)</button>
+      <button class="ghost" onclick="setPromo('LIMIT0')">LIMIT0 (Neg)</button>
+    </div>
+    <div id="promoStatus" class="status-box" style="margin-bottom:10px;">No promo validated yet.</div>
+
+    <div class="row">
+      <div style="flex:1;">
+        <label for="payMethod">Simulated Method (M4.3)</label>
+        <select id="payMethod" style="width:100%;">
+          <option value="CARD">CARD (Sandbox Visa/Mastercard)</option>
+          <option value="FPX">FPX (Sandbox Online Banking)</option>
+          <option value="EWALLET">EWALLET (Sandbox TnG/GrabPay)</option>
+        </select>
+      </div>
+      <div style="flex:1.4;">
+        <label for="payDetails">Sandbox Reference / Card Last 4</label>
+        <input id="payDetails" type="text" value="VISA-4242" style="width:100%;" />
+      </div>
+    </div>
+
+    <div class="row">
+      <button id="checkoutBtn" onclick="completeCheckout()" disabled>Complete Sandbox Checkout (M4.3)</button>
+      <button class="ghost" onclick="document.getElementById('payDetails').value='VISA-4242'">Approve Ref</button>
+      <button class="ghost" onclick="document.getElementById('payDetails').value='VISA-0000'">Decline Ref (0000)</button>
+    </div>
+
+    <div id="checkoutStatus" class="status-box">Acquire a seat hold to unlock checkout.</div>
+    <div id="eticketArea"></div>
+  </section>
+
+  <!-- Full-width Bottom Card: M4.4 Bookings & Tiered Refund Cancellation -->
+  <section class="card full-width">
+    <h2>
+      <span>3. Confirmed Bookings &amp; Policy-Based Tiered Cancellation (M4.4)</span>
+      <span class="badge">&ge;24h: 80% | 2–24h: 50% | &lt;2h: 0% (on Total Paid incl. F&amp;B)</span>
+    </h2>
+    <div id="cancelStatus" class="status-box" style="margin-bottom:10px;">Completed bookings appear below. Click Cancel to verify tiered refund calculation and atomic seat release.</div>
+    <table>
+      <thead>
+        <tr>
+          <th>Booking Ref</th>
+          <th>Movie / Show</th>
+          <th>Seats</th>
+          <th>F&amp;B Combos</th>
+          <th>Promo</th>
+          <th>Total Paid</th>
+          <th>Payment</th>
+          <th>Status / Refund</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody id="bookingsBody">
+        <tr><td colspan="9" style="text-align:center;color:#6b7280;">No bookings yet.</td></tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+
+<script>
+  let shows = [];
+  let combos = [];
+  let selectedSeats = new Set();
+  let comboQty = {};
+  let activeHold = null;
+
+  async function api(url, opts = {}) {
+    const res = await fetch(url, {
+      headers: { 'Content-Type': 'application/json' },
+      ...opts
+    });
+    const text = await res.text();
+    let data = {};
+    try { data = text ? JSON.parse(text) : {}; } catch { data = { message: text }; }
+    if (!res.ok) {
+      throw { status: res.status, ...data };
+    }
+    return data;
+  }
+
+  async function init() {
+    const [users, showsData, combosData] = await Promise.all([
+      api('/api/v1/module4/users'),
+      api('/api/v1/module4/shows'),
+      api('/api/v1/module4/combos')
+    ]);
+    const userSel = document.getElementById('userSelect');
+    userSel.innerHTML = users.map(u => `<option value="${u.id}">#${u.id} ${u.name} (${u.email})</option>`).join('');
+
+    combos = combosData;
+    combos.forEach(c => comboQty[c.code] = 0);
+    renderCombos();
+
+    shows = showsData;
+    renderShowDropdown();
+    renderSeatGrid();
+    await loadBookings();
+  }
+
+  function renderShowDropdown() {
+    const sel = document.getElementById('showSelect');
+    const prev = sel.value;
+    sel.innerHTML = shows.map(s =>
+      `<option value="${s.showId}">Show #${s.showId}: ${s.movieName} (+${s.hoursUntilShow}h | Refund ${s.expectedRefundTier})</option>`
+    ).join('');
+    if (prev && shows.some(s => String(s.showId) === prev)) sel.value = prev;
+    sel.onchange = () => { selectedSeats.clear(); renderSeatGrid(); };
+  }
+
+  function currentShow() {
+    const id = Number(document.getElementById('showSelect').value);
+    return shows.find(s => s.showId === id) || shows[0];
+  }
+
+  function renderSeatGrid() {
+    const show = currentShow();
+    if (!show) return;
+    const grid = document.getElementById('seatGrid');
+    grid.innerHTML = show.seats.map(seat => {
+      const isSel = selectedSeats.has(seat.seatNo);
+      let cls = 'seat';
+      if (seat.displayState === 'BOOKED') cls += ' booked';
+      else if (seat.displayState === 'HELD') cls += ' held';
+      else if (isSel) cls += ' selected';
+      const foodTag = seat.foodAttached ? ' [F&B]' : '';
+      return `<div class="${cls}" data-seat="${seat.seatNo}" onclick="toggleSeat('${seat.seatNo}', '${seat.displayState}')">
+        ${seat.seatNo}${foodTag}
+        <small>${seat.seatType} · RM${seat.price}</small>
+      </div>`;
+    }).join('');
+  }
+
+  function toggleSeat(seatNo, state) {
+    if (state !== 'AVAILABLE') return;
+    if (selectedSeats.has(seatNo)) selectedSeats.delete(seatNo);
+    else selectedSeats.add(seatNo);
+    renderSeatGrid();
+  }
+
+  function renderCombos() {
+    const el = document.getElementById('comboList');
+    el.innerHTML = combos.map(c => `
+      <div class="combo-item">
+        <div>
+          <strong>${c.code}</strong> — ${c.name} (RM ${Number(c.unitPrice).toFixed(2)})
+          <div style="font-size:11.5px;color:#4b5563;">${c.description}</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button class="ghost" onclick="changeCombo('${c.code}', -1)">-</button>
+          <strong id="qty-${c.code}">${comboQty[c.code] || 0}</strong>
+          <button class="ghost" onclick="changeCombo('${c.code}', 1)">+</button>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function changeCombo(code, delta) {
+    comboQty[code] = Math.max(0, (comboQty[code] || 0) + delta);
+    document.getElementById('qty-' + code).textContent = comboQty[code];
+  }
+
+  function selectedCombosPayload() {
+    return Object.entries(comboQty)
+      .filter(([, q]) => q > 0)
+      .map(([code, quantity]) => ({ code, quantity }));
+  }
+
+  function computeComboTotal() {
+    return combos.reduce((sum, c) => sum + Number(c.unitPrice) * (comboQty[c.code] || 0), 0);
+  }
+
+  function setStatus(id, type, html) {
+    const el = document.getElementById(id);
+    el.className = 'status-box' + (type ? ' ' + type : '');
+    el.innerHTML = html;
+  }
+
+  async function acquireHold() {
+    const seats = Array.from(selectedSeats);
+    if (seats.length === 0) {
+      setStatus('holdStatus', 'warn', 'Please click at least one available seat first.');
+      return;
+    }
+    try {
+      const res = await api('/api/v1/module4/holds', {
+        method: 'POST',
+        body: JSON.stringify({
+          userId: Number(document.getElementById('userSelect').value),
+          showId: Number(document.getElementById('showSelect').value),
+          seatNumbers: seats,
+          ttlSecondsOverride: Number(document.getElementById('ttlInput').value) || 300
+        })
+      });
+      activeHold = res;
+      selectedSeats.clear();
+      document.getElementById('releaseBtn').disabled = false;
+      document.getElementById('checkoutBtn').disabled = false;
+      setStatus('holdStatus', 'ok',
+        `<strong>HOLD ACTIVE:</strong> <span class="mono">${res.holdToken}</span> | Seats: <strong>${res.seatNumbers.join(', ')}</strong> | Seat Subtotal: <strong>RM ${Number(res.seatSubtotal).toFixed(2)}</strong> | Expires in ${res.remainingSeconds}s`);
+      setStatus('checkoutStatus', '', 'Hold ready. Optionally pick combos &amp; promo code, then click Complete Sandbox Checkout.');
+      await refreshShows();
+    } catch (err) {
+      setStatus('holdStatus', 'err', `<strong>HTTP ${err.status || ''} [${err.errorCode || 'ERROR'}]:</strong> ${err.message}`);
+    }
+  }
+
+  async function releaseHold() {
+    if (!activeHold) return;
+    try {
+      const res = await api('/api/v1/module4/holds/' + activeHold.holdToken, { method: 'DELETE' });
+      setStatus('holdStatus', 'warn', `Hold <span class="mono">${res.holdToken}</span> status: <strong>${res.status}</strong>. ${res.message}`);
+      activeHold = null;
+      document.getElementById('releaseBtn').disabled = true;
+      document.getElementById('checkoutBtn').disabled = true;
+      await refreshShows();
+    } catch (err) {
+      setStatus('holdStatus', 'err', err.message || 'Release failed');
+    }
+  }
+
+  function setPromo(code) {
+    document.getElementById('promoInput').value = code;
+    validatePromo();
+  }
+
+  async function validatePromo() {
+    const code = document.getElementById('promoInput').value.trim();
+    if (!code) {
+      setStatus('promoStatus', 'warn', 'Enter a promo code to validate.');
+      return;
+    }
+    const seatSub = activeHold ? Number(activeHold.seatSubtotal) : 36.00;
+    const comboTotal = computeComboTotal();
+    const gross = seatSub + comboTotal;
+    try {
+      const res = await api('/api/v1/module4/promos/validate', {
+        method: 'POST',
+        body: JSON.stringify({ code, subtotal: gross, hasCombo: comboTotal > 0 })
+      });
+      if (res.valid) {
+        setStatus('promoStatus', 'ok',
+          `<strong>VALID (${res.code}):</strong> ${res.message} | Gross RM ${Number(res.originalSubtotal).toFixed(2)} &minus; Discount <strong>RM ${Number(res.discountAmount).toFixed(2)}</strong> = <strong>RM ${Number(res.netPayable).toFixed(2)}</strong>`);
+      } else {
+        setStatus('promoStatus', 'err',
+          `<strong>REJECTED [${res.errorCode}]:</strong> ${res.message}`);
+      }
+    } catch (err) {
+      setStatus('promoStatus', 'err', err.message || 'Validation failed');
+    }
+  }
+
+  async function completeCheckout() {
+    if (!activeHold) return;
+    try {
+      const res = await api('/api/v1/module4/checkout', {
+        method: 'POST',
+        body: JSON.stringify({
+          holdToken: activeHold.holdToken,
+          paymentMethod: document.getElementById('payMethod').value,
+          paymentDetails: document.getElementById('payDetails').value.trim(),
+          promoCode: document.getElementById('promoInput').value.trim() || null,
+          combos: selectedCombosPayload()
+        })
+      });
+      setStatus('checkoutStatus', 'ok',
+        `<strong>CONFIRMED:</strong> <span class="mono">${res.bookingReference}</span> | Payment: ${res.paymentMethod} (${res.paymentReference}) | Total Paid: <strong>RM ${Number(res.totalPaid).toFixed(2)}</strong>`);
+      document.getElementById('eticketArea').innerHTML = `
+        <div class="ticket-card">
+          <div>
+            <div style="font-weight:700;font-size:14px;color:#1e3a8a;">DIGITAL E-TICKET RECEIPT</div>
+            <div><strong>Ref:</strong> <span class="mono">${res.bookingReference}</span></div>
+            <div><strong>Movie:</strong> ${res.movieName} (${res.theaterName})</div>
+            <div><strong>Seats:</strong> ${res.seatNumbers.join(', ')} (RM ${Number(res.seatSubtotal).toFixed(2)})</div>
+            <div><strong>F&amp;B Combos:</strong> ${res.comboSummary} (RM ${Number(res.comboTotal).toFixed(2)}) | <span class="mono">foodAttached=${res.foodAttached}</span></div>
+            <div><strong>Promo / Discount:</strong> ${res.promoCode || 'None'} (&minus;RM ${Number(res.discountAmount).toFixed(2)})</div>
+            <div><strong>Total Paid:</strong> <strong>RM ${Number(res.totalPaid).toFixed(2)}</strong> via ${res.paymentMethod}</div>
+            <div style="font-size:11px;color:#6b7280;margin-top:4px;">${res.sandboxNotice}</div>
+          </div>
+          <div style="text-align:center;">
+            <img src="${res.qrImageBase64}" alt="Offline ZXing QR E-Ticket" />
+            <div style="font-size:10.5px;color:#475569;margin-top:3px;">Offline ZXing QR</div>
+          </div>
+        </div>
+      `;
+      activeHold = null;
+      document.getElementById('releaseBtn').disabled = true;
+      document.getElementById('checkoutBtn').disabled = true;
+      await refreshAll();
+    } catch (err) {
+      setStatus('checkoutStatus', 'err', `<strong>HTTP ${err.status || ''} [${err.errorCode || 'ERROR'}]:</strong> ${err.message}`);
+    }
+  }
+
+  async function cancelBooking(ref) {
+    try {
+      const res = await api('/api/v1/module4/bookings/' + ref + '/cancel', {
+        method: 'POST',
+        body: JSON.stringify({ reason: 'Customer requested cancellation via demo UI' })
+      });
+      setStatus('cancelStatus', 'ok',
+        `<strong>CANCELLED ${res.bookingReference}:</strong> Tier <strong>${res.refundTierLabel}</strong> on RM ${Number(res.totalPaidBasis).toFixed(2)} &rarr; Refund <strong>RM ${Number(res.refundAmount).toFixed(2)}</strong> (<span class="mono">${res.refundReference}</span>). Released seats: <strong>${res.releasedSeats.join(', ')}</strong> (foodAttached reset).`);
+      await refreshAll();
+    } catch (err) {
+      setStatus('cancelStatus', 'err', `<strong>HTTP ${err.status || ''} [${err.errorCode || 'ERROR'}]:</strong> ${err.message}`);
+    }
+  }
+
+  async function refreshShows() {
+    shows = await api('/api/v1/module4/shows');
+    renderShowDropdown();
+    renderSeatGrid();
+  }
+
+  async function loadBookings() {
+    const list = await api('/api/v1/module4/bookings');
+    const body = document.getElementById('bookingsBody');
+    if (list.length === 0) {
+      body.innerHTML = '<tr><td colspan="9" style="text-align:center;color:#6b7280;">No bookings yet.</td></tr>';
+      return;
+    }
+    body.innerHTML = list.map(b => `
+      <tr>
+        <td class="mono">${b.bookingReference}</td>
+        <td>${b.movieName} (Show #${b.showId})</td>
+        <td><strong>${b.seatNumbers.join(', ')}</strong></td>
+        <td>${b.comboSummary} (RM ${Number(b.comboTotal).toFixed(2)})</td>
+        <td>${b.promoCode || '-'} (&minus;RM ${Number(b.discountAmount).toFixed(2)})</td>
+        <td><strong>RM ${Number(b.totalPaid).toFixed(2)}</strong></td>
+        <td>${b.paymentMethod}</td>
+        <td>${b.status === 'CANCELLED'
+          ? `CANCELLED (${b.refundPercent}% &rarr; RM ${Number(b.refundAmount).toFixed(2)})`
+          : 'CONFIRMED'}</td>
+        <td>${b.status === 'CONFIRMED'
+          ? `<button class="danger" onclick="cancelBooking('${b.bookingReference}')">Cancel (M4.4)</button>`
+          : '<span style="color:#6b7280;">Released</span>'}</td>
+      </tr>
+    `).join('');
+  }
+
+  async function refreshAll() {
+    await Promise.all([refreshShows(), loadBookings()]);
+  }
+
+  init().catch(err => setStatus('holdStatus', 'err', 'Failed to load starter data: ' + (err.message || err)));
+</script>
+</body>
+</html>

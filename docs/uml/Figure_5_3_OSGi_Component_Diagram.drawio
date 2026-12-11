@@ -1,0 +1,153 @@
+<mxfile host="app.diagrams.net" modified="2026-12-12T01:15:00.000Z" agent="WIF3006-Group6" version="24.7.17">
+  <diagram id="fig53-osgi-comp" name="Figure 5.3 OSGi Component Diagram">
+    <mxGraphModel dx="1220" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1190" pageHeight="690" math="0" shadow="0" background="#FFFFFF">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+
+        <!-- Outer Apache Felix OSGi R8 Container -->
+        <mxCell id="osgi_env" value="«OSGi R8 Container» Apache Felix Framework 7.0.5 (Isolated Per-Bundle Classloader Graph | Java 17 Bytecode)" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;fontFamily=Arial;fontSize=13;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=2;spacingLeft=10;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="20" y="15" width="1150" height="660" as="geometry"/>
+        </mxCell>
+
+        <!-- Row 1: OSGi Framework Infrastructure Bundles -->
+        <mxCell id="osgi_scr" value="«bundle»&#xa;Apache Felix SCR 2.2.12&#xa;(Declarative Services R8 +&#xa;osgi.util.promise / function)" style="shape=component;align=center;spacingLeft=16;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10.5;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.4;jettyWidth=12;jettyHeight=7;" vertex="1" parent="1">
+          <mxGeometry x="60" y="72" width="255" height="75" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="osgi_reg" value="«core infrastructure»&#xa;OSGi Service Registry&#xa;(Dynamic Service Publication,&#xa;Lookup &amp; Hot-Plug Lifecycle)" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11.5;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="435" y="72" width="315" height="75" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="osgi_cm" value="«bundle»&#xa;Apache Felix ConfigAdmin 1.9.26&#xa;(Live @Modified PID:&#xa;com.group6.bms.module4.booking)" style="shape=component;align=center;spacingLeft=16;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10.5;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.4;jettyWidth=12;jettyHeight=7;" vertex="1" parent="1">
+          <mxGeometry x="865" y="72" width="275" height="75" as="geometry"/>
+        </mxCell>
+
+        <!-- Row 2: Shared API Contract Bundle -->
+        <mxCell id="osgi_api" value="«bundle» bookmyshow-api  (BSN: com.group6.bms.osgi.api | v1.0.0)&#xa;Export-Package: com.group6.bms.api.dto, com.group6.bms.api.module1 .. module5  (Pure Contracts &amp; DTOs Only)" style="shape=component;align=center;spacingLeft=18;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11.5;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.8;jettyWidth=14;jettyHeight=8;" vertex="1" parent="1">
+          <mxGeometry x="60" y="176" width="1080" height="58" as="geometry"/>
+        </mxCell>
+
+        <!-- Row 3: Five Independent Module Bundles -->
+        <mxCell id="osgi_m1" value="«bundle slot»&#xa;module1-discovery&#xa;(Planned: Abdul Hafiz)&#xa;Import: api.module1&#xa;Export: (none)" style="shape=component;align=center;spacingLeft=14;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10.5;dashed=1;dashPattern=4 3;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;jettyWidth=12;jettyHeight=7;" vertex="1" parent="1">
+          <mxGeometry x="60" y="282" width="170" height="118" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="osgi_m2" value="«bundle slot»&#xa;module2-hall&#xa;(Planned: Elysia Yung)&#xa;Import: api.module2&#xa;Export: (none)" style="shape=component;align=center;spacingLeft=14;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10.5;dashed=1;dashPattern=4 3;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;jettyWidth=12;jettyHeight=7;" vertex="1" parent="1">
+          <mxGeometry x="245" y="282" width="170" height="118" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="osgi_m3" value="«bundle slot»&#xa;module3-analytics&#xa;(Planned: Lim Qian Hui)&#xa;Import: api.module3&#xa;Export: (none)" style="shape=component;align=center;spacingLeft=14;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10.5;dashed=1;dashPattern=4 3;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;jettyWidth=12;jettyHeight=7;" vertex="1" parent="1">
+          <mxGeometry x="430" y="282" width="170" height="118" as="geometry"/>
+        </mxCell>
+
+        <!-- Implemented Module 4 OSGi Bundle -->
+        <mxCell id="osgi_m4" value="«bundle» [IMPLEMENTED]&#xa;module4-booking (Niu Bingkun)&#xa;Export-Package: (none — strictly sealed)&#xa;Private-Package: ...module4.internal&#xa;@Component BookingLifecycleServiceImpl&#xa;@Activate / @Modified / @Deactivate" style="shape=component;align=left;spacingLeft=22;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10.5;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=2.2;jettyWidth=14;jettyHeight=8;" vertex="1" parent="1">
+          <mxGeometry x="615" y="276" width="320" height="130" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="osgi_m5" value="«bundle slot»&#xa;module5-auth&#xa;(Planned: Sanchay)&#xa;Import: api.module5&#xa;Export: (none)" style="shape=component;align=center;spacingLeft=14;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10.5;dashed=1;dashPattern=4 3;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;jettyWidth=12;jettyHeight=7;" vertex="1" parent="1">
+          <mxGeometry x="960" y="282" width="180" height="118" as="geometry"/>
+        </mxCell>
+
+        <!-- Provided Service Lollipop on Module 4 (Positioned cleanly on left half of M4) -->
+        <mxCell id="lollipop_m4" value="" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="665" y="446" width="14" height="14" as="geometry"/>
+        </mxCell>
+        <mxCell id="lollipop_lbl" value="BookingLifecycleService" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=10.5;fontStyle=2;fillColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="684" y="442" width="138" height="22" as="geometry"/>
+        </mxCell>
+
+        <!-- Row 4: Dynamic Consumer Bundle + Persistence Bundle -->
+        <mxCell id="osgi_cli" value="«bundle» demo-cli (BSN: com.group6.bms.osgi.demo-cli)&#xa;+ Apache Felix Gogo Runtime / Shell / Command&#xa;• @Reference (OPTIONAL, DYNAMIC, GREEDY, volatile)&#xa;• Commands: bms:status, bms:shows, bms:demo, bms:reconfig&#xa;• Graceful [DEGRADED] mode when module4-booking stops" style="shape=component;align=left;spacingLeft=22;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10.5;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.8;jettyWidth=14;jettyHeight=8;" vertex="1" parent="1">
+          <mxGeometry x="60" y="512" width="490" height="130" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="osgi_h2" value="«bundle» H2 Database OSGi Bundle (com.h2database:h2:2.2.224)&#xa;• Export-Package: org.h2.jdbcx (OSGi-safe JdbcDataSource)&#xa;• Embedded JDBC: jdbc:h2:mem:osgi_bms;DB_CLOSE_DELAY=-1&#xa;• Tables: shows, show_seats (is_food_attached), seat_holds,&#xa;  promo_codes, concessions, booking_orders" style="shape=component;align=left;spacingLeft=22;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10.5;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;jettyWidth=14;jettyHeight=8;" vertex="1" parent="1">
+          <mxGeometry x="615" y="512" width="525" height="130" as="geometry"/>
+        </mxCell>
+
+        <!-- Clean Orthogonal Non-Crossing Connectors -->
+        <mxCell id="e_scr_reg" value="Manage DS" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=10;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="osgi_scr" target="osgi_reg">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_cm_reg" value="Register CA" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=10;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="osgi_cm" target="osgi_reg">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+
+        <!-- Straight upward Import-Package arrows from each module bundle into bookmyshow-api -->
+        <mxCell id="e_m1_api" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1;edgeStyle=orthogonalEdgeStyle;" edge="1" parent="1" source="osgi_m1" target="osgi_api">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points"><mxPoint x="145" y="255"/><mxPoint x="145" y="255"/></Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_m2_api" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1;edgeStyle=orthogonalEdgeStyle;" edge="1" parent="1" source="osgi_m2" target="osgi_api">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points"><mxPoint x="330" y="255"/><mxPoint x="330" y="255"/></Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_m3_api" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1;edgeStyle=orthogonalEdgeStyle;" edge="1" parent="1" source="osgi_m3" target="osgi_api">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points"><mxPoint x="515" y="255"/><mxPoint x="515" y="255"/></Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_m4_api" value="Import-Package" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.5;fontFamily=Arial;fontSize=10;labelBackgroundColor=#FFFFFF;edgeStyle=orthogonalEdgeStyle;" edge="1" parent="1" source="osgi_m4" target="osgi_api">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points"><mxPoint x="720" y="255"/><mxPoint x="720" y="255"/></Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_m5_api" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1;edgeStyle=orthogonalEdgeStyle;" edge="1" parent="1" source="osgi_m5" target="osgi_api">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points"><mxPoint x="1050" y="255"/><mxPoint x="1050" y="255"/></Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- ConfigAdmin to Module 4 routed cleanly on right side -->
+        <mxCell id="e_cm_m4" value="Live @Modified Config" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.4;fontFamily=Arial;fontSize=10;labelBackgroundColor=#FFFFFF;edgeStyle=orthogonalEdgeStyle;" edge="1" parent="1" source="osgi_cm" target="osgi_m4">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1152" y="110"/>
+              <mxPoint x="1152" y="254"/>
+              <mxPoint x="865" y="254"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Module 4 -> Lollipop -> demo-cli -->
+        <mxCell id="e_m4_lol" style="endArrow=none;html=1;strokeColor=#000000;strokeWidth=1.6;edgeStyle=orthogonalEdgeStyle;" edge="1" parent="1" source="osgi_m4" target="lollipop_m4">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points"><mxPoint x="672" y="425"/><mxPoint x="672" y="425"/></Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_cli_lol" value="Dynamic @Reference" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.6;fontFamily=Arial;fontSize=10;labelBackgroundColor=#FFFFFF;edgeStyle=orthogonalEdgeStyle;" edge="1" parent="1" source="osgi_cli" target="lollipop_m4">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="305" y="453"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Module 4 -> H2 Bundle cleanly on the right side of Module 4 -->
+        <mxCell id="e_m4_h2" value="Import org.h2.jdbcx" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.5;fontFamily=Arial;fontSize=10;labelBackgroundColor=#FFFFFF;edgeStyle=orthogonalEdgeStyle;" edge="1" parent="1" source="osgi_m4" target="osgi_h2">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="880" y="458"/>
+              <mxPoint x="880" y="458"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- demo-cli -> ConfigAdmin routed cleanly inside top corridor BELOW container title (y=52) -->
+        <mxCell id="e_cli_cm" value="getConfiguration(pid, &quot;?&quot;)" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=10;labelBackgroundColor=#FFFFFF;edgeStyle=orthogonalEdgeStyle;" edge="1" parent="1" source="osgi_cli" target="osgi_cm">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="38" y="575"/>
+              <mxPoint x="38" y="52"/>
+              <mxPoint x="1002" y="52"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

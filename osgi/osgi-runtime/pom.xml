@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.group6.bms.osgi</groupId>
+        <artifactId>bookmyshow-osgi-parent</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>osgi-runtime</artifactId>
+    <packaging>jar</packaging>
+    <name>BookMyShow OSGi Apache Felix R8 Runtime &amp; Integration Tests</name>
+
+    <dependencies>
+        <!-- Felix R8 Framework launcher (on classpath only, NEVER copied to bundle/) -->
+        <dependency>
+            <groupId>org.apache.felix</groupId>
+            <artifactId>org.apache.felix.framework</artifactId>
+            <version>${felix.framework.version}</version>
+        </dependency>
+
+        <!-- Compile/Test access to exported API & ConfigAdmin interfaces -->
+        <dependency>
+            <groupId>com.group6.bms.osgi</groupId>
+            <artifactId>bookmyshow-api</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.osgi</groupId>
+            <artifactId>org.osgi.service.cm</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- Ensure build ordering so bundles are packaged before staging & failsafe IT -->
+        <dependency>
+            <groupId>com.group6.bms.osgi</groupId>
+            <artifactId>module4-booking</artifactId>
+            <version>${project.version}</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.group6.bms.osgi</groupId>
+            <artifactId>demo-cli</artifactId>
+            <version>${project.version}</version>
+            <scope>provided</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <version>3.6.1</version>
+                <executions>
+                    <!-- Copy Felix Framework JAR into felix-dist/lib (outside bundle/!) -->
+                    <execution>
+                        <id>copy-felix-launcher</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>copy</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.directory}/felix-dist/lib</outputDirectory>
+                            <artifactItems>
+                                <artifactItem>
+                                    <groupId>org.apache.felix</groupId>
+                                    <artifactId>org.apache.felix.framework</artifactId>
+                                    <version>${felix.framework.version}</version>
+                                </artifactItem>
+                                <artifactItem>
+                                    <groupId>org.apache.felix</groupId>
+                                    <artifactId>org.apache.felix.main</artifactId>
+                                    <version>${felix.framework.version}</version>
+                                </artifactItem>
+                            </artifactItems>
+                        </configuration>
+                    </execution>
+                    <!-- Copy all OSGi R8 runtime + Group 6 bundles into felix-dist/bundle -->
+                    <execution>
+                        <id>copy-osgi-bundles</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>copy</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.directory}/felix-dist/bundle</outputDirectory>
+                            <artifactItems>
+                                <!-- OSGi Declarative Services (SCR) + mandatory DS/Promise/Function bundles -->
+                                <artifactItem>
+                                    <groupId>org.osgi</groupId>
+                                    <artifactId>org.osgi.service.component</artifactId>
+                                    <version>${osgi.service.component.version}</version>
+                                </artifactItem>
+                                <artifactItem>
+                                    <groupId>org.osgi</groupId>
+                                    <artifactId>org.osgi.util.function</artifactId>
+                                    <version>${osgi.function.version}</version>
+                                </artifactItem>
+                                <artifactItem>
+                                    <groupId>org.osgi</groupId>
+                                    <artifactId>org.osgi.util.promise</artifactId>
+                                    <version>${osgi.promise.version}</version>
+                                </artifactItem>
+                                <artifactItem>
+                                    <groupId>org.apache.felix</groupId>
+                                    <artifactId>org.apache.felix.scr</artifactId>
+                                    <version>${felix.scr.version}</version>
+                                </artifactItem>
+                                <!-- OSGi Configuration Admin -->
+                                <artifactItem>
+                                    <groupId>org.apache.felix</groupId>
+                                    <artifactId>org.apache.felix.configadmin</artifactId>
+                                    <version>${felix.configadmin.version}</version>
+                                </artifactItem>
+                                <!-- Embedded H2 OSGi Bundle -->
+                                <artifactItem>
+                                    <groupId>com.h2database</groupId>
+                                    <artifactId>h2</artifactId>
+                                    <version>${h2.version}</version>
+                                </artifactItem>
+                                <!-- Apache Felix Gogo Shell -->
+                                <artifactItem>
+                                    <groupId>org.apache.felix</groupId>
+                                    <artifactId>org.apache.felix.gogo.runtime</artifactId>
+                                    <version>${felix.gogo.runtime.version}</version>
+                                </artifactItem>
+                                <artifactItem>
+                                    <groupId>org.apache.felix</groupId>
+                                    <artifactId>org.apache.felix.gogo.shell</artifactId>
+                                    <version>${felix.gogo.shell.version}</version>
+                                </artifactItem>
+                                <artifactItem>
+                                    <groupId>org.apache.felix</groupId>
+                                    <artifactId>org.apache.felix.gogo.command</artifactId>
+                                    <version>${felix.gogo.command.version}</version>
+                                </artifactItem>
+                                <!-- BookMyShow Group 6 Bundles -->
+                                <artifactItem>
+                                    <groupId>com.group6.bms.osgi</groupId>
+                                    <artifactId>bookmyshow-api</artifactId>
+                                    <version>${project.version}</version>
+                                </artifactItem>
+                                <artifactItem>
+                                    <groupId>com.group6.bms.osgi</groupId>
+                                    <artifactId>module4-booking</artifactId>
+                                    <version>${project.version}</version>
+                                </artifactItem>
+                                <artifactItem>
+                                    <groupId>com.group6.bms.osgi</groupId>
+                                    <artifactId>demo-cli</artifactId>
+                                    <version>${project.version}</version>
+                                </artifactItem>
+                            </artifactItems>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- Run real embedded Apache Felix R8 container tests during mvn verify -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>integration-test</goal>
+                            <goal>verify</goal>
+                        </goals>
+                    </execution>
+                </executions>
+                <configuration>
+                    <systemPropertyVariables>
+                        <felix.bundle.dir>${project.build.directory}/felix-dist/bundle</felix.bundle.dir>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

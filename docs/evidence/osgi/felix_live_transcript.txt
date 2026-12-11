@@ -1,0 +1,63 @@
+No config.properties found.
+____________________________
+Welcome to Apache Felix Gogo
+
+g! [OSGi Demo CLI] Gogo commands registered under scope 'bms' (bms:status, bms:shows, bms:hold, bms:promo, bms:checkout, bms:cancel, bms:demo, bms:reconfig)
+[OSGi Module 4] Activated BookingLifecycleService (holdTtlSeconds=300, refundTiers=80%/50%/0%)
+START LEVEL 1
+   ID|State      |Level|Name
+    0|Active     |    0|System Bundle (7.0.5)|7.0.5
+    1|Active     |    1|BookMyShow Shared Service Contracts API (1.0.0.SNAPSHOT)|1.0.0.SNAPSHOT
+    2|Active     |    1|BookMyShow OSGi Gogo Shell Demo CLI (1.0.0.SNAPSHOT)|1.0.0.SNAPSHOT
+    3|Active     |    1|H2 Database Engine (2.2.224)|2.2.224
+    4|Active     |    1|BookMyShow Module 4 Booking Lifecycle Service (Niu Bingkun) (1.0.0.SNAPSHOT)|1.0.0.SNAPSHOT
+    5|Active     |    1|Apache Felix Configuration Admin Service (1.9.26)|1.9.26
+    6|Active     |    1|Apache Felix Gogo Command (1.1.2)|1.1.2
+    7|Active     |    1|Apache Felix Gogo Runtime (1.1.6)|1.1.6
+    8|Active     |    1|Apache Felix Gogo Shell (1.1.4)|1.1.4
+    9|Active     |    1|Apache Felix Declarative Services (2.2.12)|2.2.12
+   10|Active     |    1|org.osgi:org.osgi.service.component (1.5.1.202212101352)|1.5.1.202212101352
+   11|Active     |    1|org.osgi:org.osgi.util.function (1.2.0.202109301733)|1.2.0.202109301733
+   12|Active     |    1|org.osgi:org.osgi.util.promise (1.2.0.202109301733)|1.2.0.202109301733
+
+g! BookMyShow Module 4 Booking Lifecycle Service (Niu Bingkun) (4)
+---------------------------------------------------------------
+Bnd-LastModified = 1797009472193
+Build-Jdk-Spec = 21
+Bundle-Description = WIF3006 Group 6 BookMyShow Extended — Apache Felix OSGi R8 Multi-Bundle Implementation
+Bundle-ManifestVersion = 2
+Bundle-Name = BookMyShow Module 4 Booking Lifecycle Service (Niu Bingkun)
+Bundle-SymbolicName = com.group6.bms.osgi.module4-booking
+Bundle-Version = 1.0.0.SNAPSHOT
+Created-By = Apache Maven Bundle Plugin 5.1.9
+Import-Package = com.group6.bms.api.dto;version="[1.0,2)",com.group6.bms.api.module4;version="[1.0,2)",org.h2.jdbcx;version="[2.2,3)",javax.sql,java.sql,java.io,java.lang,java.lang.invoke,java.math,java.time,java.time.chrono,java.time.format,java.time.temporal,java.util,java.util.concurrent,java.util.concurrent.locks,java.util.function,java.util.stream
+Manifest-Version = 1.0
+Provide-Capability = osgi.service;objectClass:List<String>="com.group6.bms.api.module4.BookingLifecycleService";uses:="com.group6.bms.api.module4"
+Require-Capability = osgi.extender;filter:="(&(osgi.extender=osgi.component)(version>=1.5.0)(!(version>=2.0.0)))",osgi.ee;filter:="(&(osgi.ee=JavaSE)(version=17))"
+Service-Component = OSGI-INF/com.group6.bms.module4.internal.BookingLifecycleServiceImpl.xml
+Tool = Bnd-6.3.1.202206071316
+
+g! === BookMyShow Extended OSGi Module 4 End-to-End Demo (M4.1 - M4.5) ===
+[ONLINE] Module 4 BookingLifecycleService BOUND | holdTtlSeconds=300s | Refund tiers: >=24h=80%, 2-24h=50%, <2h=0% | ConfigAdmin=BOUND
+Show #1 | Dune: Part Two @ GSC Mid Valley Megamall (+48h) | Available=12 Held=0 Booked=0 FoodAttached=0
+Show #2 | Dune: Part Two @ GSC Mid Valley Megamall (+6h) | Available=12 Held=0 Booked=0 FoodAttached=0
+Show #3 | Interstellar IMAX @ GSC Mid Valley Megamall (+1h) | Available=12 Held=0 Booked=0 FoodAttached=0
+1) [M4.1] Acquired Seat Hold HOLD-F6ED3B6B for seats [2E, 2F] (Subtotal RM 56.00)
+2) [M4.2 Neg] EXPIRED50 -> valid=false errorCode=PROMO_EXPIRED
+3) [M4.2 Pos] COMBO15 -> valid=true discount=RM 5.00 net=RM 79.00
+4) [M4.3 + M4.5] Confirmed BMS-OSGI-20261212011805-B038 | Seats=[2E, 2F] | Combo=COMBO_COUPLE x1 | ShowSeat.isFoodAttached=true | TotalPaid=RM 79.00
+   QR Receipt: BOOKMYSHOW-OSGI-ETICKET|REF=BMS-OSGI-20261212011805-B038|SHOW=1|MOVIE=Dune: Part Two|SEATS=2E,2F|COMBO=COMBO_COUPLE x1|PAID=RM79.00|METHOD=FPX|SANDBOX=TRUE
+5) [M4.4] Cancelled BMS-OSGI-20261212011805-B038 | Tier=>=24h (80% refund) | Basis=RM 79.00 -> Refund=RM 63.20 | Released=[2E, 2F] (foodAttached reset=true)
+=== OSGi Module 4 Demo Complete ===
+g! [OSGi Module 4] Deactivated BookingLifecycleService (bundle stopped).
+
+g! [DEGRADED] Module 4 BookingLifecycleService is currently UNAVAILABLE (bundle stopped). Container remains healthy.
+g! [OSGi Module 4] Activated BookingLifecycleService (holdTtlSeconds=300, refundTiers=80%/50%/0%)
+
+g! [ONLINE] Module 4 BookingLifecycleService BOUND | holdTtlSeconds=300s | Refund tiers: >=24h=80%, 2-24h=50%, <2h=0% | ConfigAdmin=BOUND
+g! [OSGi Module 4] Hot-reconfigured via ConfigAdmin -> holdTtlSeconds=45, refundTiers=90%/60%/0%
+[CONFIGADMIN] Updated PID com.group6.bms.module4.booking -> holdTtlSeconds=45, tierHighRefundPercent=90%, tierMidRefundPercent=60%
+g! [ONLINE] Module 4 BookingLifecycleService BOUND | holdTtlSeconds=45s | Refund tiers: >=24h=90%, 2-24h=60%, <2h=0% | ConfigAdmin=BOUND
+g! 
+g! gosh: stopping shell and framework
+[OSGi Module 4] Deactivated BookingLifecycleService (bundle stopped).

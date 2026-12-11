@@ -1,0 +1,342 @@
+package com.group6.bms.osgi.runtime;
+
+import com.group6.bms.api.dto.BookingModels.*;
+import com.group6.bms.api.module4.BookingLifecycleService;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.osgi.framework.Bundle;
+import org.osgi.framework.BundleContext;
+import org.osgi.framework.Constants;
+import org.osgi.framework.ServiceReference;
+import org.osgi.framework.launch.Framework;
+import org.osgi.framework.launch.FrameworkFactory;
+import org.osgi.service.cm.Configuration;
+import org.osgi.service.cm.ConfigurationAdmin;
+
+import java.lang.reflect.Method;
+import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.jar.JarFile;
+import java.util.jar.Manifest;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Real embedded Apache Felix OSGi R8 container integration tests (run via maven-failsafe-plugin).
+ * Verifies:
+ * 1. Every single staged OSGi bundle resolves and reaches Bundle.ACTIVE (zero Unresolved requirements)
+ * 2. MANIFEST.MF Export-Package / Private-Package encapsulation headers
+ * 3. Full M4.1-M4.5 + 2-thread concurrency + negative tests + UAT-03 inside OSGi
+ * 4. Runtime bundle hot-unplug (stop) -> graceful CLI degradation -> hot-restart (start)
+ * 5. Live ConfigurationAdmin reconfiguration via two-argument getConfiguration(pid, "?") -> @Modified
+ */
+class FelixContainerIT {
+
+    private Framework framework;
+    private BundleContext ctx;
+    private Path storageDir;
+    private Path bundleDir;
+
+    @BeforeEach
+    void startEmbeddedFelix() throws Exception {
+        String configuredDir = System.getProperty("felix.bundle.dir", "target/felix-dist/bundle");
+        bundleDir = Path.of(configuredDir).toAbsolutePath();
+        assertTrue(Files.isDirectory(bundleDir), "Bundle directory must exist: " + bundleDir);
+
+        storageDir = Files.createTempDirectory("felix-it-cache-");
+
+        ServiceLoader<FrameworkFactory> loader = ServiceLoader.load(FrameworkFactory.class);
+        FrameworkFactory factory = loader.findFirst()
+                .orElseThrow(() -> new IllegalStateException("Apache Felix FrameworkFactory not found on test classpath"));
+
+        Map<String, String> config = new HashMap<>();
+        config.put(Constants.FRAMEWORK_STORAGE, storageDir.toString());
+        config.put(Constants.FRAMEWORK_STORAGE_CLEAN, Constants.FRAMEWORK_STORAGE_CLEAN_ONFIRSTINIT);
+        // Share API and ConfigAdmin packages across system bundle so IT assertions can invoke typed OSGi services directly
+        config.put(Constants.FRAMEWORK_SYSTEMPACKAGES_EXTRA,
+                "com.group6.bms.api.dto;version=\"1.0.0\"," +
+                "com.group6.bms.api.module1;version=\"1.0.0\"," +
+                "com.group6.bms.api.module2;version=\"1.0.0\"," +
+                "com.group6.bms.api.module3;version=\"1.0.0\"," +
+                "com.group6.bms.api.module4;version=\"1.0.0\"," +
+                "com.group6.bms.api.module5;version=\"1.0.0\"," +
+                "org.osgi.service.cm;version=\"1.6.1\"");
+        // Disable interactive Gogo shell prompt inside automated CI tests so stdin does not block
+        config.put("gosh.args", "--nointeractive");
+
+        framework = factory.newFramework(config);
+        framework.start();
+        ctx = framework.getBundleContext();
+
+        List<Path> jars;
+        try (var stream = Files.list(bundleDir)) {
+            jars = stream.filter(p -> p.toString().endsWith(".jar"))
+                    .sorted(Comparator.comparing(p -> p.getFileName().toString()))
+                    .toList();
+        }
+        assertFalse(jars.isEmpty(), "Expected OSGi bundles in " + bundleDir);
+
+        List<Bundle> installed = new ArrayList<>();
+        for (Path jar : jars) {
+            installed.add(ctx.installBundle(jar.toUri().toString()));
+        }
+        for (Bundle b : installed) {
+            if (b.getHeaders().get(Constants.FRAGMENT_HOST) == null) {
+                b.start();
+            }
+        }
+    }
+
+    @AfterEach
+    void stopEmbeddedFelix() throws Exception {
+        if (framework != null) {
+            framework.stop();
+            framework.waitForStop(10_000);
+        }
+        if (storageDir != null && Files.exists(storageDir)) {
+            try (var walk = Files.walk(storageDir)) {
+                walk.sorted(Comparator.reverseOrder()).forEach(p -> {
+                    try { Files.deleteIfExists(p); } catch (Exception ignored) {}
+                });
+            }
+        }
+    }
+
+    @Test
+    void allBundlesAreActiveAndManifestEncapsulationIsStrict() throws Exception {
+        // 1. Assert EVERY bundle in Felix reached Bundle.ACTIVE
+        Bundle[] bundles = ctx.getBundles();
+        assertTrue(bundles.length >= 10, "Expected system bundle + runtime + BookMyShow bundles");
+        for (Bundle b : bundles) {
+            assertEquals(Bundle.ACTIVE, b.getState(),
+                    "Bundle failed to activate: " + b.getSymbolicName() + " (state=" + b.getState() + ")");
+        }
+
+        // 2. Verify MANIFEST.MF strict encapsulation on built bundle JARs
+        Path apiJar = findJar("bookmyshow-api");
+        try (JarFile jf = new JarFile(apiJar.toFile())) {
+            Manifest mf = jf.getManifest();
+            String exports = mf.getMainAttributes().getValue("Export-Package");
+            assertNotNull(exports, "bookmyshow-api must export shared service contracts");
+            assertTrue(exports.contains("com.group6.bms.api.module4"), "Must export Module 4 contract");
+            assertTrue(exports.contains("com.group6.bms.api.module1"), "Must export Module 1 slot");
+            assertTrue(exports.contains("com.group6.bms.api.module5"), "Must export Module 5 slot");
+        }
+
+        Path m4Jar = findJar("module4-booking");
+        try (JarFile jf = new JarFile(m4Jar.toFile())) {
+            Manifest mf = jf.getManifest();
+            String exports = mf.getMainAttributes().getValue("Export-Package");
+            String imports = mf.getMainAttributes().getValue("Import-Package");
+            String dsComp = mf.getMainAttributes().getValue("Service-Component");
+            String provides = mf.getMainAttributes().getValue("Provide-Capability");
+            assertTrue(exports == null || exports.isBlank(),
+                    "module4-booking MUST NOT export internal packages, found: " + exports);
+            assertNotNull(jf.getJarEntry("com/group6/bms/module4/internal/BookingLifecycleServiceImpl.class"),
+                    "Internal implementation class must be packaged privately inside module4-booking JAR");
+            assertNotNull(dsComp);
+            assertTrue(dsComp.contains("BookingLifecycleServiceImpl.xml"), "Must declare DS Service-Component descriptor");
+            assertNotNull(provides);
+            assertTrue(provides.contains("com.group6.bms.api.module4.BookingLifecycleService"),
+                    "Must provide BookingLifecycleService capability");
+            assertNotNull(imports);
+            assertTrue(imports.contains("org.h2.jdbcx"), "Must import org.h2.jdbcx instead of using DriverManager");
+        }
+
+        // 3. Prove real runtime per-bundle classloader isolation: demo-cli CANNOT load module4's private implementation class!
+        Bundle demoCliBundle = findBundle("com.group6.bms.osgi.demo-cli");
+        assertNotNull(demoCliBundle);
+        assertThrows(ClassNotFoundException.class,
+                () -> demoCliBundle.loadClass("com.group6.bms.module4.internal.BookingLifecycleServiceImpl"),
+                "OSGi classloader isolation must prevent demo-cli from loading module4-booking's private class");
+    }
+
+    @Test
+    void module4FullLifecycleConcurrencyAndUat03PassInsideOsgi() throws Exception {
+        BookingLifecycleService svc = awaitService(BookingLifecycleService.class, 5000);
+        assertNotNull(svc, "BookingLifecycleService must be registered in OSGi Service Registry");
+
+        // M4.1 Concurrency test: 2 threads race on seat 1F -> strictly 1 succeeds, 1 throws SEAT_CONFLICT
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        AtomicInteger wins = new AtomicInteger(0);
+        AtomicInteger conflicts = new AtomicInteger(0);
+        List<String> tokens = new CopyOnWriteArrayList<>();
+
+        for (int userId : List.of(1, 2)) {
+            pool.submit(() -> {
+                ready.countDown();
+                try {
+                    start.await(5, TimeUnit.SECONDS);
+                    SeatHoldDto hold = svc.createSeatHold(userId, 1, List.of("1F"), 60L);
+                    wins.incrementAndGet();
+                    tokens.add(hold.holdToken());
+                } catch (IllegalStateException ex) {
+                    if (ex.getMessage().contains("SEAT_CONFLICT")) {
+                        conflicts.incrementAndGet();
+                    }
+                } catch (InterruptedException ignored) {}
+            });
+        }
+        assertTrue(ready.await(5, TimeUnit.SECONDS));
+        start.countDown();
+        pool.shutdown();
+        assertTrue(pool.awaitTermination(10, TimeUnit.SECONDS));
+
+        assertEquals(1, wins.get(), "Strictly 1 concurrent hold must succeed");
+        assertEquals(1, conflicts.get(), "Strictly 1 concurrent hold must fail with SEAT_CONFLICT");
+        tokens.forEach(svc::releaseSeatHold);
+
+        // M4.1 Short TTL expiry check
+        SeatHoldDto shortHold = svc.createSeatHold(1, 1, List.of("1E"), 1L);
+        Thread.sleep(1200);
+        assertTrue(svc.expireStaleHolds() >= 1);
+        assertEquals("EXPIRED", svc.getSeatHold(shortHold.holdToken()).status());
+
+        // M4.2 Positive & negative promos
+        assertFalse(svc.validatePromo("EXPIRED50", new BigDecimal("50.00"), false).valid());
+        assertEquals("PROMO_EXPIRED", svc.validatePromo("EXPIRED50", new BigDecimal("50.00"), false).errorCode());
+        assertEquals("PROMO_QUOTA_EXHAUSTED", svc.validatePromo("LIMIT0", new BigDecimal("50.00"), false).errorCode());
+        assertEquals("COMBO_REQUIRED", svc.validatePromo("COMBO15", new BigDecimal("50.00"), false).errorCode());
+        PromoCheckResult okPromo = svc.validatePromo("WEEKEND20", new BigDecimal("104.00"), true);
+        assertTrue(okPromo.valid());
+        assertEquals(0, new BigDecimal("20.80").compareTo(okPromo.discountAmount()));
+
+        // UAT-03 End-to-End inside OSGi: Hold -> Simulated decline retry -> Checkout (CARD + COMBO_FAMILY + WEEKEND20) -> Cancel 80%
+        SeatHoldDto uatHold = svc.createSeatHold(1, 1, List.of("2C", "2D"), 120L);
+        assertThrows(IllegalStateException.class, () ->
+                svc.checkout(uatHold.holdToken(), "CARD", "VISA-0000", "WEEKEND20", Map.of("COMBO_FAMILY", 1)));
+        assertEquals("ACTIVE", svc.getSeatHold(uatHold.holdToken()).status(), "Hold must stay ACTIVE after sandbox decline");
+
+        CheckoutReceipt receipt = svc.checkout(uatHold.holdToken(), "CARD", "VISA-4242", "WEEKEND20", Map.of("COMBO_FAMILY", 1));
+        assertEquals("CONFIRMED", receipt.status());
+        assertTrue(receipt.foodAttached());
+        assertEquals(0, new BigDecimal("83.20").compareTo(receipt.totalPaid()));
+        assertTrue(receipt.qrPayload().contains(receipt.bookingReference()));
+
+        // Confirm ShowSeat.is_food_attached=true in H2 via listShows
+        ShowInfo show1 = svc.listShows().stream().filter(s -> s.showId() == 1).findFirst().orElseThrow();
+        SeatInfo seat2C = show1.seats().stream().filter(s -> s.seatNo().equals("2C")).findFirst().orElseThrow();
+        assertFalse(seat2C.available());
+        assertTrue(seat2C.foodAttached());
+
+        // Cancel Show #1 (+48h >= 24h -> 80% of RM83.20 = RM66.56)
+        CancelReceipt cancel1 = svc.cancelBooking(receipt.bookingReference(), "UAT-03 OSGi verification");
+        assertEquals(80, cancel1.refundPercent());
+        assertEquals(0, new BigDecimal("66.56").compareTo(cancel1.refundAmount()));
+        assertTrue(cancel1.foodFlagReset());
+
+        // Also verify 50% tier (Show #2 +6h) and 0% tier (Show #3 +1h)
+        SeatHoldDto h2 = svc.createSeatHold(1, 2, List.of("1A"), 60L);
+        CheckoutReceipt b2 = svc.checkout(h2.holdToken(), "FPX", "FPX-MBB", null, Map.of());
+        CancelReceipt c2 = svc.cancelBooking(b2.bookingReference(), "50% tier");
+        assertEquals(50, c2.refundPercent());
+        assertEquals(0, new BigDecimal("9.00").compareTo(c2.refundAmount()));
+
+        SeatHoldDto h3 = svc.createSeatHold(1, 3, List.of("1A"), 60L);
+        CheckoutReceipt b3 = svc.checkout(h3.holdToken(), "EWALLET", "TNG-1234", null, Map.of());
+        CancelReceipt c3 = svc.cancelBooking(b3.bookingReference(), "0% tier");
+        assertEquals(0, c3.refundPercent());
+        assertEquals(0, new BigDecimal("0.00").compareTo(c3.refundAmount()));
+    }
+
+    @Test
+    void runtimeHotPlugAndLiveConfigAdminReconfigurationWorkWithoutRestart() throws Exception {
+        Bundle module4Bundle = findBundle("com.group6.bms.osgi.module4-booking");
+        assertNotNull(module4Bundle);
+
+        Object cliService = awaitServiceByFilter("(osgi.command.scope=bms)", 5000);
+        assertNotNull(cliService, "Gogo CLI service component must be registered");
+        Method statusMethod = cliService.getClass().getMethod("status");
+
+        // 1. Online initially
+        String onlineStatus = (String) statusMethod.invoke(cliService);
+        assertTrue(onlineStatus.contains("[ONLINE]"), "Expected ONLINE before stop, got: " + onlineStatus);
+
+        // 2. Dynamic hot-unplug: stop module4-booking -> service disappears, CLI degrades gracefully
+        module4Bundle.stop();
+        assertEquals(Bundle.RESOLVED, module4Bundle.getState());
+        assertNull(ctx.getServiceReference(BookingLifecycleService.class),
+                "BookingLifecycleService must be unregistered immediately when module4-booking stops");
+        String degradedStatus = (String) statusMethod.invoke(cliService);
+        assertTrue(degradedStatus.contains("[DEGRADED]"), "Expected graceful [DEGRADED], got: " + degradedStatus);
+
+        // 3. Dynamic hot-recovery: start module4-booking -> service rebinds dynamically!
+        module4Bundle.start();
+        assertEquals(Bundle.ACTIVE, module4Bundle.getState());
+        BookingLifecycleService rebound = awaitService(BookingLifecycleService.class, 5000);
+        assertNotNull(rebound, "BookingLifecycleService must rebind on bundle start");
+        String recoveredStatus = (String) statusMethod.invoke(cliService);
+        assertTrue(recoveredStatus.contains("[ONLINE]"), "Expected [ONLINE] after hot restart, got: " + recoveredStatus);
+
+        // 4. Live ConfigurationAdmin reconfiguration via two-argument getConfiguration(pid, "?")
+        ConfigurationAdmin configAdmin = awaitService(ConfigurationAdmin.class, 5000);
+        assertNotNull(configAdmin, "ConfigurationAdmin service must be active");
+        Configuration cfg = configAdmin.getConfiguration("com.group6.bms.module4.booking", "?");
+        Dictionary<String, Object> props = new Hashtable<>();
+        props.put("holdTtlSeconds", 45L);
+        props.put("tierHighRefundPercent", 90);
+        props.put("tierMidRefundPercent", 60);
+        cfg.update(props);
+
+        // Poll up to 3 seconds for asynchronous ConfigAdmin -> DS @Modified delivery
+        long deadline = System.currentTimeMillis() + 3000;
+        PolicySnapshot updated = rebound.getPolicy();
+        while (System.currentTimeMillis() < deadline
+                && (updated.holdTtlSeconds() != 45L || updated.tierHighRefundPercent() != 90)) {
+            Thread.sleep(50);
+            updated = rebound.getPolicy();
+        }
+        assertEquals(45L, updated.holdTtlSeconds(), "ConfigAdmin @Modified must update holdTtlSeconds live to 45");
+        assertEquals(90, updated.tierHighRefundPercent(), "ConfigAdmin @Modified must update tierHighRefundPercent live to 90");
+        assertEquals(60, updated.tierMidRefundPercent(), "ConfigAdmin @Modified must update tierMidRefundPercent live to 60");
+    }
+
+    private Bundle findBundle(String bsn) {
+        for (Bundle b : ctx.getBundles()) {
+            if (bsn.equals(b.getSymbolicName())) {
+                return b;
+            }
+        }
+        return null;
+    }
+
+    private Path findJar(String prefix) throws Exception {
+        try (var stream = Files.list(bundleDir)) {
+            return stream.filter(p -> p.getFileName().toString().startsWith(prefix) && p.toString().endsWith(".jar"))
+                    .findFirst().orElseThrow(() -> new AssertionError("Missing JAR starting with " + prefix));
+        }
+    }
+
+    private <T> T awaitService(Class<T> type, long timeoutMs) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            ServiceReference<T> ref = ctx.getServiceReference(type);
+            if (ref != null) {
+                T svc = ctx.getService(ref);
+                if (svc != null) return svc;
+            }
+            Thread.sleep(50);
+        }
+        return null;
+    }
+
+    private Object awaitServiceByFilter(String filter, long timeoutMs) throws Exception {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            ServiceReference<?>[] refs = ctx.getAllServiceReferences(null, filter);
+            if (refs != null && refs.length > 0) {
+                Object svc = ctx.getService(refs[0]);
+                if (svc != null) return svc;
+            }
+            Thread.sleep(50);
+        }
+        return null;
+    }
+}

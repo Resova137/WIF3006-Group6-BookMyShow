@@ -1,2 +1,99 @@
-# WIF3006-Group6-BookMyShow
-WIF3006 Component-Based Software Engineering (Group 6, Entertainment &amp; Media) - BookMyShow extended with Spring Boot and OSGi
+# BookMyShow Extended — WIF3006 Component-Based Software Engineering (Group 6)
+
+> **Universiti Malaya (FCSIT) — Semester 1, Session 2026/2027**  
+> **Domain:** Entertainment & Media | **Lecturer:** Assoc. Prof. Ts. Dr. Mumtaz Begum Peer Mustafa  
+> **Base Repository:** [Ajaykumaryd/bookmyShow](https://github.com/Ajaykumaryd/bookmyShow) (Spring Boot 3.1, Java 17, Maven)
+
+This repository contains Group 6's dual component-model implementation of **BookMyShow Extended** in both **Spring Boot 3.1** (`spring-boot/`) and **Apache Felix OSGi R8** (`osgi/`), together with CASE UML diagrams (`docs/uml/`), automated test suites, runtime verification evidence (`docs/evidence/`), and live demonstration scripts (`docs/demo/`).
+
+---
+
+## 1. Group 6 Module Ownership & Status
+
+| Module | Owner (Matric No.) | GitHub | Branch | 5 Approved Non-CRUD Use Cases | Current Status |
+| --- | --- | --- | --- | --- | --- |
+| **Module 1** | Abdul Hafiz Bin Abdul Rahim (`22001157`) | `@Hbdvddndl` | `feature/module-1` | Multi-criteria search, verified reviews & weighted rating, recommendations, watchlist alerts, age-rating (`U/P12/16/18`) validation | Pure interface slot ready |
+| **Module 2** | Elysia Yung Shi Xi (`23004935`) | `@elysiayunggg` | `feature/module-2` | Showtime conflict & cleaning buffer, interactive seat map blocking, dynamic pricing, cancellation/rescheduling impact, hall utilisation | Pure interface slot ready |
+| **Module 3** | Lim Qian Hui (`22091617`) | `@qianhui04` | `feature/module-3` | Pluggable simulated notification dispatcher, sold-out waitlist & auto-alert, box-office analytics, demand/cancellation trends, CSV/PDF export | Pure interface slot ready |
+| **Module 4** | **Niu Bingkun (`22090512`, Leader)** | `@Resova137` | `main` | **M4.1** Timed seat hold & concurrency guard, **M4.2** Promo engine, **M4.3** Simulated checkout (`CARD/FPX/EWALLET`) & offline ZXing QR, **M4.4** Tiered refund (`80%/50%/0%`) & seat release, **M4.5** F&B combo bundling (`ShowSeat.isFoodAttached`) | **Implemented & verified (Spring Boot + OSGi)** |
+| **Module 5** | Sanchay A/L Ravindran (`24004588`) | `@SanchayCodes05` | `feature/module-5` | Registration & hashed JWT login, RBAC (`Admin/Cinema Staff/Customer`), loyalty accrual & tier upgrade, points redemption, account deactivation & audit log | Pure interface slot ready |
+
+---
+
+## 2. Repository Layout
+
+```text
+WIF3006-Group6-BookMyShow/
+├── spring-boot/                  # Spring Boot 3.1.12 (Java 17 bytecode, Maven Wrapper 3.9.9, H2 default / optional MySQL)
+│   ├── src/main/java/com/example/bookmyshow/
+│   │   ├── Controllers/ Models/ Repository/ Services/   # Preserved & bug-fixed upstream BookMyShow (11 endpoints)
+│   │   ├── module1/api/ ... module5/api/                # Clean pure Java interfaces for teammates (no empty stubs)
+│   │   └── module4/                                     # Complete Module 4 implementation (M4.1–M4.5)
+│   └── src/main/resources/static/index.html             # Self-contained offline-capable live demo Web UI
+├── osgi/                         # Apache Felix OSGi R8 multi-bundle Maven project (Java 17 bytecode)
+│   ├── bookmyshow-api/           # Exported service contracts & DTOs (BSN: com.group6.bms.osgi.api)
+│   ├── module4-booking/          # Private-Package DS provider + H2 JdbcDataSource + ConfigAdmin (BSN: com.group6.bms.osgi.module4-booking)
+│   ├── demo-cli/                 # Dynamic @Reference Gogo shell commands scope "bms" (BSN: com.group6.bms.osgi.demo-cli)
+│   └── osgi-runtime/             # Apache Felix 7.0.5 runtime distribution, run-felix.ps1 & FelixContainerIT
+├── docs/
+│   ├── uml/                      # Draw.io source files (.drawio) and exported PNGs (Figures 5.1, 5.2, 5.3)
+│   ├── evidence/                 # Verified live screenshots & unedited Felix console transcripts
+│   └── demo/                     # Part 2 live demonstration runbook
+└── CONTRIBUTING.md               # Step-by-step teammate onboarding, branching & report budget guide
+```
+
+---
+
+## 3. Quick Start (Zero External Database Setup Required)
+
+Prerequisites: **JDK 17 or JDK 21** (Maven Wrapper `.\mvnw.cmd` / `./mvnw` downloads Maven 3.9.9 automatically).
+
+### A. Spring Boot 3.1 Implementation
+
+```powershell
+cd spring-boot
+
+# Run full automated test suite (upstream 11 endpoints + Module 4 concurrency/unit/integration + UAT-03)
+.\mvnw.cmd test
+
+# Start application on http://localhost:8080 (embedded H2 in MySQL compatibility mode)
+.\mvnw.cmd spring-boot:run
+```
+
+- **Live Demo Web UI:** `http://localhost:8080/`
+- **Swagger OpenAPI UI:** `http://localhost:8080/swagger-ui/index.html`
+- **H2 Web Console:** `http://localhost:8080/h2-console` (JDBC URL: `jdbc:h2:mem:bmsdb`, user: `sa`, blank password)
+- **Optional MySQL profile:** `.\mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=mysql`
+
+### B. Apache Felix OSGi R8 Implementation
+
+```powershell
+cd osgi
+
+# Build all OSGi bundles, stage Felix distribution and run embedded FelixContainerIT (Bundle.ACTIVE + hot-plug + ConfigAdmin + UAT-03)
+.\mvnw.cmd verify
+
+# Launch interactive Apache Felix Gogo shell
+.\osgi-runtime\run-felix.ps1
+```
+
+Inside the `g!` Apache Felix prompt:
+```text
+lb                        # List all active bundles
+bms:status                # Verify dynamic binding and active policy
+bms:shows                 # View seeded shows (+48h / +6h / +1h) and seat states
+bms:demo                  # Execute complete M4.1–M4.5 flow in OSGi
+bms:reconfig 45 90 60     # Live ConfigAdmin hot-reconfiguration without restart
+bms:status                # Confirm holdTtlSeconds=45 and 90%/60% tiers applied
+stop <module4-id>         # Dynamic hot-unplug of Module 4 bundle
+bms:status                # Confirm graceful [DEGRADED] response
+start <module4-id>        # Dynamic hot-recovery
+bms:status                # Confirm [ONLINE] rebinding
+stop 0                    # Clean shutdown
+```
+
+---
+
+## 4. Simulated External Gateways Notice
+
+All external payment channels (`CARD`, `FPX`, `EWALLET`) and notification hooks run in `[SIMULATED / SANDBOX]` mode per course assessment guidelines. Any payment reference ending in `0000` or containing `DECLINE` deterministically triggers a simulated gateway rejection while keeping the customer's seat hold active for retry.
