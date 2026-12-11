@@ -215,12 +215,23 @@ class FelixContainerIT {
         PromoCheckResult okPromo = svc.validatePromo("WEEKEND20", new BigDecimal("104.00"), true);
         assertTrue(okPromo.valid());
         assertEquals(0, new BigDecimal("20.80").compareTo(okPromo.discountAmount()));
+        assertEquals(0, new BigDecimal("83.20").compareTo(okPromo.netPayable()));
 
-        assertFalse(svc.validatePromo("EXPIRED50", new BigDecimal("50.00"), false).valid());
-        assertEquals("PROMO_EXPIRED", svc.validatePromo("EXPIRED50", new BigDecimal("50.00"), false).errorCode());
-        assertEquals("PROMO_QUOTA_EXHAUSTED", svc.validatePromo("LIMIT0", new BigDecimal("50.00"), false).errorCode());
-        assertEquals("COMBO_REQUIRED", svc.validatePromo("COMBO15", new BigDecimal("50.00"), false).errorCode());
-        assertEquals("MIN_SPEND_NOT_MET", svc.validatePromo("WEEKEND20", new BigDecimal("18.00"), false).errorCode());
+        PromoCheckResult expiredPromo = svc.validatePromo("EXPIRED50", new BigDecimal("50.00"), false);
+        assertFalse(expiredPromo.valid());
+        assertEquals("PROMO_EXPIRED", expiredPromo.errorCode());
+
+        PromoCheckResult quotaPromo = svc.validatePromo("LIMIT0", new BigDecimal("50.00"), false);
+        assertFalse(quotaPromo.valid());
+        assertEquals("PROMO_QUOTA_EXHAUSTED", quotaPromo.errorCode());
+
+        PromoCheckResult comboReqPromo = svc.validatePromo("COMBO15", new BigDecimal("50.00"), false);
+        assertFalse(comboReqPromo.valid());
+        assertEquals("COMBO_REQUIRED", comboReqPromo.errorCode());
+
+        PromoCheckResult minSpendPromo = svc.validatePromo("WEEKEND20", new BigDecimal("18.00"), false);
+        assertFalse(minSpendPromo.valid());
+        assertEquals("MIN_SPEND_NOT_MET", minSpendPromo.errorCode());
 
         // M4.5 Concessions catalogue + positive combo checkouts for COMBO_POPCORN and COMBO_COUPLE
         List<ConcessionDto> concessions = svc.listConcessions();
@@ -252,11 +263,17 @@ class FelixContainerIT {
         assertEquals(80, coupleCancel.refundPercent());
         assertEquals(0, new BigDecimal("44.80").compareTo(coupleCancel.refundAmount()));
 
-        // UAT-03 End-to-End inside OSGi: Hold -> Simulated decline retry -> Checkout (CARD + COMBO_FAMILY + WEEKEND20) -> Cancel 80%
+        // UAT-03 End-to-End inside OSGi: Hold -> Simulated decline retry (0000 & DECLINE) -> Checkout (CARD + COMBO_FAMILY + WEEKEND20) -> Cancel 80%
         SeatHoldDto uatHold = svc.createSeatHold(1, 1, List.of("2C", "2D"), 120L);
-        assertThrows(IllegalStateException.class, () ->
+        IllegalStateException declineZeroEx = assertThrows(IllegalStateException.class, () ->
                 svc.checkout(uatHold.holdToken(), "CARD", "VISA-0000", "WEEKEND20", Map.of("COMBO_FAMILY", 1)));
-        assertEquals("ACTIVE", svc.getSeatHold(uatHold.holdToken()).status(), "Hold must stay ACTIVE after sandbox decline");
+        assertTrue(declineZeroEx.getMessage().contains("SIMULATED_PAYMENT_DECLINED"));
+        assertEquals("ACTIVE", svc.getSeatHold(uatHold.holdToken()).status(), "Hold must stay ACTIVE after 0000 sandbox decline");
+
+        IllegalStateException declineKeywordEx = assertThrows(IllegalStateException.class, () ->
+                svc.checkout(uatHold.holdToken(), "CARD", "CARD-DECLINE", "WEEKEND20", Map.of("COMBO_FAMILY", 1)));
+        assertTrue(declineKeywordEx.getMessage().contains("SIMULATED_PAYMENT_DECLINED"));
+        assertEquals("ACTIVE", svc.getSeatHold(uatHold.holdToken()).status(), "Hold must stay ACTIVE after DECLINE keyword sandbox decline");
 
         CheckoutReceipt receipt = svc.checkout(uatHold.holdToken(), "CARD", "VISA-4242", "WEEKEND20", Map.of("COMBO_FAMILY", 1));
         assertEquals("CONFIRMED", receipt.status());
@@ -276,26 +293,32 @@ class FelixContainerIT {
         assertEquals(0, new BigDecimal("66.56").compareTo(cancel1.refundAmount()));
         assertTrue(cancel1.foodFlagReset());
 
-        // Re-query H2 directly via listShows() to confirm seats 2C & 2D are AVAILABLE and foodAttached=false
+        // Re-query H2 directly via listShows() to confirm seats 2A, 2B, 2C & 2D are AVAILABLE and foodAttached=false
         ShowInfo show1AfterCancel = svc.listShows().stream().filter(s -> s.showId() == 1).findFirst().orElseThrow();
-        SeatInfo seat2CAfter = show1AfterCancel.seats().stream().filter(s -> s.seatNo().equals("2C")).findFirst().orElseThrow();
-        SeatInfo seat2DAfter = show1AfterCancel.seats().stream().filter(s -> s.seatNo().equals("2D")).findFirst().orElseThrow();
-        assertTrue(seat2CAfter.available() && !seat2CAfter.foodAttached(),
-                "Seat 2C must be available and foodAttached=false in H2 after cancellation");
-        assertTrue(seat2DAfter.available() && !seat2DAfter.foodAttached(),
-                "Seat 2D must be available and foodAttached=false in H2 after cancellation");
+        for (String releasedSeatNo : List.of("2A", "2B", "2C", "2D")) {
+            SeatInfo seatAfter = show1AfterCancel.seats().stream()
+                    .filter(s -> s.seatNo().equals(releasedSeatNo)).findFirst().orElseThrow();
+            assertTrue(seatAfter.available() && !seatAfter.foodAttached(),
+                    "Seat " + releasedSeatNo + " must be available and foodAttached=false in H2 after cancellation");
+        }
 
         // Repeat cancellation must be rejected (matches Spring Boot HTTP 409 / TC-M4-04)
         IllegalStateException repeatEx = assertThrows(IllegalStateException.class,
                 () -> svc.cancelBooking(receipt.bookingReference(), "duplicate cancel"));
         assertTrue(repeatEx.getMessage().contains("BOOKING_ALREADY_CANCELLED"));
 
-        // Edge-case guards: invalid TTL override and negative combo quantity rejected
+        // Edge-case guards: invalid TTL override, negative combo quantity, and expired-hold checkout rejected
         assertThrows(IllegalArgumentException.class, () -> svc.createSeatHold(1, 1, List.of("1C"), -5L));
         SeatHoldDto negComboHold = svc.createSeatHold(1, 1, List.of("1C"), 60L);
         assertThrows(IllegalArgumentException.class, () ->
                 svc.checkout(negComboHold.holdToken(), "CARD", "VISA-4242", null, Map.of("COMBO_POPCORN", -1)));
         svc.releaseSeatHold(negComboHold.holdToken());
+
+        SeatHoldDto expiringHold = svc.createSeatHold(1, 1, List.of("1D"), 1L);
+        Thread.sleep(1150);
+        IllegalStateException expiredCheckoutEx = assertThrows(IllegalStateException.class, () ->
+                svc.checkout(expiringHold.holdToken(), "CARD", "VISA-4242", null, Map.of()));
+        assertTrue(expiredCheckoutEx.getMessage().contains("HOLD_NOT_ACTIVE"));
 
         // Also verify 50% tier (Show #2 +6h) and 0% tier (Show #3 +1h)
         SeatHoldDto h2 = svc.createSeatHold(1, 2, List.of("1A"), 60L);

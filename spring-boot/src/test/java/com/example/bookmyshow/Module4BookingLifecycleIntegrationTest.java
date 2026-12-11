@@ -258,6 +258,21 @@ class Module4BookingLifecycleIntegrationTest {
         // Hold must still be ACTIVE after failed payment
         assertThat(bookingService.getSeatHold(hold.getHoldToken()).getStatus()).isEqualTo(HoldStatus.ACTIVE);
 
+        // Deterministic sandbox decline (containing DECLINE) also returns HTTP 402 and preserves ACTIVE hold
+        CheckoutRequest declinedKeywordReq = CheckoutRequest.builder()
+                .holdToken(hold.getHoldToken())
+                .paymentMethod(PaymentMethod.CARD)
+                .paymentDetails("CARD-DECLINE")
+                .combos(List.of(ComboOrderItem.builder().code("COMBO_POPCORN").quantity(1).build()))
+                .promoCode("COMBO15")
+                .build();
+        mockMvc.perform(post("/api/v1/module4/checkout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(declinedKeywordReq)))
+                .andExpect(status().isPaymentRequired())
+                .andExpect(jsonPath("$.errorCode").value("SIMULATED_PAYMENT_DECLINED"));
+        assertThat(bookingService.getSeatHold(hold.getHoldToken()).getStatus()).isEqualTo(HoldStatus.ACTIVE);
+
         // Retry with FPX approved -> succeeds, RM 28 (seat 2A) + RM 15 (COMBO_POPCORN) - RM 5 (COMBO15) = RM 38.00
         CheckoutRequest okReq = CheckoutRequest.builder()
                 .holdToken(hold.getHoldToken())
