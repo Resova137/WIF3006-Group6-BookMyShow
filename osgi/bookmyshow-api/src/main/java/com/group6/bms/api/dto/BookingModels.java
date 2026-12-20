@@ -1,6 +1,7 @@
 package com.group6.bms.api.dto;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -64,12 +65,41 @@ public final class BookingModels {
             boolean foodAttached,
             String promoCode,
             BigDecimal discountAmount,
+            int pointsRedeemed,
+            BigDecimal loyaltyDiscountAmount,
             BigDecimal totalPaid,
             String paymentMethod,
             String paymentReference,
             String sandboxNotice,
             String qrPayload,
-            String status) {}
+            String status) {
+
+        /** Backward-compatible 18-argument constructor (pointsRedeemed = 0, loyaltyDiscountAmount = 0.00). */
+        public CheckoutReceipt(
+                String bookingReference,
+                String holdToken,
+                int userId,
+                int showId,
+                String movieName,
+                List<String> seatNumbers,
+                BigDecimal seatSubtotal,
+                String comboSummary,
+                BigDecimal comboTotal,
+                boolean foodAttached,
+                String promoCode,
+                BigDecimal discountAmount,
+                BigDecimal totalPaid,
+                String paymentMethod,
+                String paymentReference,
+                String sandboxNotice,
+                String qrPayload,
+                String status) {
+            this(bookingReference, holdToken, userId, showId, movieName, seatNumbers, seatSubtotal,
+                    comboSummary, comboTotal, foodAttached, promoCode, discountAmount,
+                    0, BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
+                    totalPaid, paymentMethod, paymentReference, sandboxNotice, qrPayload, status);
+        }
+    }
 
     public record CancelReceipt(
             String bookingReference,

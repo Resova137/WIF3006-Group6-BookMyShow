@@ -28,10 +28,10 @@ public interface BookingLifecycleService {
     /** M4.2: Validate promo code eligibility and calculate discount preview. */
     PromoValidationResponse validatePromo(PromoValidationRequest request);
 
-    /** M4.3 + M4.5: Complete sandbox checkout with optional F&B combos, promo code and offline QR e-ticket. */
+    /** M4.3 + M4.5 + Link 3a/3b: Complete sandbox checkout with optional F&B combos, promo code, loyalty points redemption and offline QR e-ticket. */
     CheckoutResponse checkout(CheckoutRequest request);
 
-    /** M4.4: Cancel confirmed booking with tiered refund on total paid (including F&B) and atomic seat release. */
+    /** M4.4 + Gap 4 + Link 4: Cancel confirmed booking with tiered refund (80%/50%/0%) or 100% cinema-initiated refund and atomic seat release. */
     CancelBookingResponse cancelBooking(String bookingReference, CancelBookingRequest request);
 
     /** Query helpers for UI, Swagger and tests. */

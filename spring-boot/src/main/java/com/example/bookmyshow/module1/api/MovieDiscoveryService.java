@@ -22,6 +22,25 @@ public interface MovieDiscoveryService {
     /** M1.4 Personal watchlist management with release alert triggers. */
     Map<String, Object> manageWatchlist(int userId, int movieId, boolean add);
 
-    /** M1.5 Age-rating (U, P12, 16, 18) eligibility validation. */
-    boolean isAgeEligible(int userId, int movieId);
+    /**
+     * M1.5 Age-rating (U, P12, 16, 18) eligibility validation.
+     * Returns a structured map containing {@code "eligible"} (boolean) and {@code "reason"} (String).
+     */
+    Map<String, Object> checkAgeEligibility(int userId, int movieId);
+
+    /**
+     * Legacy boolean age-rating eligibility check retained for backwards compatibility.
+     * Delegates to {@link #checkAgeEligibility(int, int)}.
+     */
+    default boolean isAgeEligible(int userId, int movieId) {
+        Map<String, Object> result = checkAgeEligibility(userId, movieId);
+        if (result == null) {
+            return false;
+        }
+        Object eligible = result.get("eligible");
+        if (eligible instanceof Boolean b) {
+            return b;
+        }
+        return eligible instanceof String s && Boolean.parseBoolean(s.trim());
+    }
 }

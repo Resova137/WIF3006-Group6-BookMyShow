@@ -52,7 +52,11 @@
                         <Private-Package>com.group6.bms.module4.internal.*</Private-Package>
                         <Import-Package>
                             com.group6.bms.api.dto;version="[1.0,2)",
+                            com.group6.bms.api.module1;version="[1.0,2)",
+                            com.group6.bms.api.module2;version="[1.0,2)",
+                            com.group6.bms.api.module3;version="[1.0,2)",
                             com.group6.bms.api.module4;version="[1.0,2)",
+                            com.group6.bms.api.module5;version="[1.0,2)",
                             org.h2.jdbcx,
                             javax.sql,
                             java.sql,

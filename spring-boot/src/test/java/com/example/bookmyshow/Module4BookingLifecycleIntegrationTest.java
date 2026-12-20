@@ -485,4 +485,76 @@ class Module4BookingLifecycleIntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode").value("HOLD_EXPIRED"));
     }
+
+    @Test
+    void standaloneMissingModulesDegradeSafelyAndCinemaInitiatedCancellationGivesFullRefund() throws Exception {
+        // Without M1/M2 registered: hold degrades safely to base seat price (RM 18.00) and age-not-checked log
+        SeatHoldResponse hold = bookingService.createSeatHold(
+                SeatHoldRequest.builder().userId(1).showId(3).seatNumbers(List.of("1B")).build());
+        assertThat(hold.getSeatSubtotal()).isEqualByComparingTo("18.00");
+
+        // Negative pointsToRedeem rejected with HTTP 400 INVALID_REQUEST
+        CheckoutRequest negativePoints = CheckoutRequest.builder()
+                .holdToken(hold.getHoldToken())
+                .paymentMethod(PaymentMethod.CARD)
+                .paymentDetails("VISA-4242")
+                .pointsToRedeem(-50)
+                .build();
+        mockMvc.perform(post("/api/v1/module4/checkout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(negativePoints)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("INVALID_REQUEST"));
+
+        // Requesting pointsToRedeem > 0 when Module 5 is absent returns HTTP 503 LOYALTY_SERVICE_UNAVAILABLE and preserves ACTIVE hold
+        CheckoutRequest unavailablePoints = CheckoutRequest.builder()
+                .holdToken(hold.getHoldToken())
+                .paymentMethod(PaymentMethod.CARD)
+                .paymentDetails("VISA-4242")
+                .pointsToRedeem(200)
+                .build();
+        mockMvc.perform(post("/api/v1/module4/checkout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(unavailablePoints)))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.errorCode").value("LOYALTY_SERVICE_UNAVAILABLE"));
+        assertThat(bookingService.getSeatHold(hold.getHoldToken()).getStatus()).isEqualTo(HoldStatus.ACTIVE);
+
+        // Retrying without points (pointsToRedeem = 0) succeeds cleanly even when M5 is absent
+        CheckoutRequest noPointsCheckout = CheckoutRequest.builder()
+                .holdToken(hold.getHoldToken())
+                .paymentMethod(PaymentMethod.CARD)
+                .paymentDetails("VISA-4242")
+                .build();
+        MvcResult checkoutRes = mockMvc.perform(post("/api/v1/module4/checkout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(noPointsCheckout)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.pointsRedeemed").value(0))
+                .andExpect(jsonPath("$.loyaltyDiscountAmount").value(0.00))
+                .andExpect(jsonPath("$.totalPaid").value(18.00))
+                .andReturn();
+        CheckoutResponse confirmed = objectMapper.readValue(
+                checkoutRes.getResponse().getContentAsString(), CheckoutResponse.class);
+
+        // Gap 4: Show #3 is +1h (< 2h, normally 0% customer refund), but cinemaInitiated=true grants 100% full refund!
+        CancelBookingRequest cinemaCancel = CancelBookingRequest.builder()
+                .reason("Projector malfunction — cinema cancelled show")
+                .cinemaInitiated(true)
+                .build();
+        mockMvc.perform(post("/api/v1/module4/bookings/" + confirmed.getBookingReference() + "/cancel")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(cinemaCancel)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.cinemaInitiated").value(true))
+                .andExpect(jsonPath("$.refundPercent").value(100))
+                .andExpect(jsonPath("$.refundAmount").value(18.00));
+
+        // Verify seat 1B on Show #3 was atomically released
+        ShowSeat releasedSeat = showSeatRepository.findByShowIdOrderBySeatNoAsc(3).stream()
+                .filter(s -> s.getSeatNo().equals("1B")).findFirst().orElseThrow();
+        assertThat(releasedSeat.isAvailable()).isTrue();
+        assertThat(releasedSeat.isFoodAttached()).isFalse();
+    }
 }

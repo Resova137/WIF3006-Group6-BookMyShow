@@ -2,6 +2,7 @@ package com.example.bookmyshow.module4.dto;
 
 import com.example.bookmyshow.module4.enums.PaymentMethod;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
@@ -35,4 +36,15 @@ public class CheckoutRequest {
     /** Optional F&B combo add-on items (M4.5). */
     @Valid
     private List<ComboOrderItem> combos;
+
+    /** Optional loyalty points to redeem via Module 5 (Link 3a; default 0). */
+    @Builder.Default
+    @Min(value = 0, message = "pointsToRedeem must be 0 or greater")
+    private Integer pointsToRedeem = 0;
+
+    /** Backward-compatible 5-argument constructor (pointsToRedeem defaults to 0). */
+    public CheckoutRequest(String holdToken, PaymentMethod paymentMethod, String paymentDetails,
+                           String promoCode, List<ComboOrderItem> combos) {
+        this(holdToken, paymentMethod, paymentDetails, promoCode, combos, 0);
+    }
 }

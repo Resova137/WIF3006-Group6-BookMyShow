@@ -15,7 +15,7 @@ This repository contains Group 6's dual component-model implementation of **Book
 | **Module 1** | Abdul Hafiz Bin Abdul Rahim (`22001157`) | `@Hbdvddndl` | `feature/module-1` | Multi-criteria search, verified reviews & weighted rating, recommendations, watchlist alerts, age-rating (`U/P12/16/18`) validation | Pure interface slot ready |
 | **Module 2** | Elysia Yung Shi Xi (`23004935`) | `@elysiayunggg` | `feature/module-2` | Showtime conflict & cleaning buffer, interactive seat map blocking, dynamic pricing, cancellation/rescheduling impact, hall utilisation | Pure interface slot ready |
 | **Module 3** | Lim Qian Hui (`22091617`) | `@qianhui04` | `feature/module-3` | Pluggable simulated notification dispatcher, sold-out waitlist & auto-alert, box-office analytics, demand/cancellation trends, CSV/PDF export | Pure interface slot ready |
-| **Module 4** | **Niu Bingkun (`22090512`, Leader)** | `@Resova137` | `main` | **M4.1** Timed seat hold & concurrency guard, **M4.2** Promo engine, **M4.3** Simulated checkout (`CARD/FPX/EWALLET`) & offline ZXing QR, **M4.4** Tiered refund (`80%/50%/0%`) & seat release, **M4.5** F&B combo bundling (`ShowSeat.isFoodAttached`) | **Implemented & verified (Spring Boot + OSGi)** |
+| **Module 4** | **Niu Bingkun (`22090512`, Leader)** | `@Resova137` | `main` | **M4.1** Timed seat hold & concurrency guard, **M4.2** Promo engine, **M4.3** Simulated checkout (`CARD/FPX/EWALLET`, optional `pointsToRedeem`) & offline ZXing QR, **M4.4** Tiered refund (`80%/50%/0%` or `100%` cinema-initiated) & seat release, **M4.5** F&B combo bundling (`ShowSeat.isFoodAttached`) | **Implemented & verified (Spring Boot + OSGi, incl. optional M1/M2/M3/M5 hooks)** |
 | **Module 5** | Sanchay A/L Ravindran (`24004588`) | `@SanchayCodes05` | `feature/module-5` | Registration & hashed JWT login, RBAC (`Admin/Cinema Staff/Customer`), loyalty accrual & tier upgrade, points redemption, account deactivation & audit log | Pure interface slot ready |
 
 ---
@@ -94,6 +94,19 @@ stop 0                    # Clean shutdown
 
 ---
 
-## 4. Simulated External Gateways Notice
+## 4. Cross-Module Integration Contracts & Design Boundaries
 
-All external payment channels (`CARD`, `FPX`, `EWALLET`) and notification hooks run in `[SIMULATED / SANDBOX]` mode per course assessment guidelines. Any payment reference ending in `0000` or containing `DECLINE` deterministically triggers a simulated gateway rejection while keeping the customer's seat hold active for retry.
+Both `spring-boot/` and `osgi/bookmyshow-api/` expose synchronized pure Java service contracts for Modules 1–5 (zero empty stub beans or bundles exist for unmerged modules):
+
+- **Module 1 (`MovieDiscoveryService`):** `checkAgeEligibility(int userId, int movieId)` returning `{eligible, reason}` (with backwards-compatible `default boolean isAgeEligible(...)`).
+- **Module 2 (`HallOperationsService`):** `isSeatBlocked(int showId, String seatNo)` for maintenance/VIP hold checks (Gap 7) and `List<String> detectAffectedBookings(int showId)` returning booking reference strings (Gap 3).
+- **Module 3 (`NotificationAnalyticsService`):** `joinWaitlist(int userId, int showId)` (Gap 5) alongside `notifyWaitlistOnSeatRelease(int showId, int releasedSeatCount)`.
+- **Module 4 (`BookingLifecycleService`):** Optional `pointsToRedeem` on checkout (default `0`, backwards-compatible overloads retained) and optional `cinemaInitiated` flag on cancellation (default `false` for `80%/50%/0%` tiers; `true` grants a `100%` full refund for cinema-cancelled shows, Gap 4).
+- **Optional Wiring & Failure Isolation:** Module 4 binds Modules 1, 2, 3 and 5 optionally (`ObjectProvider<...>` in Spring Boot; `@Reference(OPTIONAL, DYNAMIC, GREEDY)` on `volatile` fields in OSGi) so Module 4 works standalone without circular dependencies. Points redemption runs strictly after payment validation passes, while loyalty points accrual (`M5.accrueLoyaltyPoints`) and waitlist alerts (`M3.notifyWaitlistOnSeatRelease`) run post-commit in isolated transactions so downstream failures never roll back saved bookings or cancellations.
+- **Gap 6 Design Boundary (No Loyalty Points Reversal on Cancellation):** By explicit group agreement, loyalty points previously accrued on a confirmed booking are **not** reversed or clawed back when a booking is subsequently cancelled; `AuthLoyaltyService` intentionally omits a points-reversal method.
+
+---
+
+## 5. Simulated External Gateways Notice
+
+All external payment channels (`CARD`, `FPX`, `EWALLET`) and notification hooks run in `[SIMULATED / SANDBOX]` mode per course assessment guidelines. Any payment reference ending in `0000` or containing `DECLINE` deterministically triggers a simulated gateway rejection while keeping the customer's seat hold active for retry (and without redeeming loyalty points).

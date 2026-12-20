@@ -1,7 +1,11 @@
 package com.group6.bms.osgi.runtime;
 
 import com.group6.bms.api.dto.BookingModels.*;
+import com.group6.bms.api.module1.MovieDiscoveryService;
+import com.group6.bms.api.module2.HallOperationsService;
+import com.group6.bms.api.module3.NotificationAnalyticsService;
 import com.group6.bms.api.module4.BookingLifecycleService;
+import com.group6.bms.api.module5.AuthLoyaltyService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -9,17 +13,24 @@ import org.osgi.framework.Bundle;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.Constants;
 import org.osgi.framework.ServiceReference;
+import org.osgi.framework.ServiceRegistration;
 import org.osgi.framework.launch.Framework;
 import org.osgi.framework.launch.FrameworkFactory;
 import org.osgi.service.cm.ConfigurationAdmin;
 
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.jar.Manifest;
 
@@ -145,6 +156,25 @@ class FelixContainerIT {
                     "Must provide BookingLifecycleService capability");
             assertNotNull(imports);
             assertTrue(imports.contains("org.h2.jdbcx"), "Must import org.h2.jdbcx instead of using DriverManager");
+            assertTrue(imports.contains("com.group6.bms.api.module1"), "Must import Module 1 contract for optional binding");
+            assertTrue(imports.contains("com.group6.bms.api.module2"), "Must import Module 2 contract for optional binding");
+            assertTrue(imports.contains("com.group6.bms.api.module3"), "Must import Module 3 contract for optional binding");
+            assertTrue(imports.contains("com.group6.bms.api.module5"), "Must import Module 5 contract for optional binding");
+
+            // Verify generated DS component XML declares OPTIONAL + DYNAMIC + GREEDY references to M1/M2/M3/M5
+            JarEntry dsEntry = jf.getJarEntry("OSGI-INF/com.group6.bms.module4.internal.BookingLifecycleServiceImpl.xml");
+            assertNotNull(dsEntry, "DS component XML must exist in module4-booking JAR");
+            String dsXml = new String(jf.getInputStream(dsEntry).readAllBytes(), StandardCharsets.UTF_8);
+            for (String iface : List.of(
+                    "com.group6.bms.api.module1.MovieDiscoveryService",
+                    "com.group6.bms.api.module2.HallOperationsService",
+                    "com.group6.bms.api.module3.NotificationAnalyticsService",
+                    "com.group6.bms.api.module5.AuthLoyaltyService")) {
+                assertTrue(dsXml.contains(iface), "DS XML must declare optional reference to " + iface);
+            }
+            assertTrue(dsXml.contains("cardinality=\"0..1\""), "Peer module references must be OPTIONAL (0..1)");
+            assertTrue(dsXml.contains("policy=\"dynamic\""), "Peer module references must be DYNAMIC");
+            assertTrue(dsXml.contains("policy-option=\"greedy\""), "Peer module references must be GREEDY");
         }
 
         // 3. Prove real runtime per-bundle classloader isolation: demo-cli CANNOT load module4's private implementation class!
@@ -386,6 +416,234 @@ class FelixContainerIT {
         String reconfigStatus = (String) statusMethod.invoke(cliService);
         assertTrue(reconfigStatus.contains("holdTtlSeconds=45s") && reconfigStatus.contains("90%") && reconfigStatus.contains("60%"),
                 "CLI status must reflect live reconfigured policy, got: " + reconfigStatus);
+    }
+
+    @Test
+    void standaloneFallbackAndCinemaInitiatedFullRefundWorkWithoutPeerBundles() throws Exception {
+        BookingLifecycleService svc = awaitService(BookingLifecycleService.class, 5000);
+        assertNotNull(svc, "BookingLifecycleService must be active even when M1/M2/M3/M5 are absent");
+
+        // Without M1/M2: hold degrades safely to base price (RM 18.00)
+        SeatHoldDto hold = svc.createSeatHold(1, 3, List.of("1B"), 60L);
+        assertEquals(0, new BigDecimal("18.00").compareTo(hold.seatSubtotal()));
+
+        // Negative points rejected cleanly
+        assertThrows(IllegalArgumentException.class,
+                () -> svc.checkout(hold.holdToken(), "CARD", "VISA-4242", null, Map.of(), -10));
+
+        // Requesting pointsToRedeem > 0 without M5 throws LOYALTY_SERVICE_UNAVAILABLE and preserves ACTIVE hold
+        IllegalStateException noM5 = assertThrows(IllegalStateException.class,
+                () -> svc.checkout(hold.holdToken(), "CARD", "VISA-4242", null, Map.of(), 200));
+        assertTrue(noM5.getMessage().contains("LOYALTY_SERVICE_UNAVAILABLE"));
+        assertEquals("ACTIVE", svc.getSeatHold(hold.holdToken()).status());
+
+        // Retrying with pointsToRedeem = 0 succeeds cleanly without M5
+        CheckoutReceipt receipt = svc.checkout(hold.holdToken(), "CARD", "VISA-4242", null, Map.of(), 0);
+        assertEquals("CONFIRMED", receipt.status());
+        assertEquals(0, receipt.pointsRedeemed());
+        assertEquals(0, BigDecimal.ZERO.compareTo(receipt.loyaltyDiscountAmount()));
+        assertEquals(0, new BigDecimal("18.00").compareTo(receipt.totalPaid()));
+
+        // Gap 4: Show #3 (+1h, normally 0% customer refund) grants 100% full refund when cinemaInitiated=true
+        CancelReceipt cancel = svc.cancelBooking(receipt.bookingReference(), "Cinema cancelled screening", true);
+        assertEquals("CANCELLED", cancel.status());
+        assertEquals(100, cancel.refundPercent());
+        assertEquals(0, new BigDecimal("18.00").compareTo(cancel.refundAmount()));
+        assertTrue(cancel.refundTierLabel().contains("100%"));
+        assertTrue(cancel.foodFlagReset());
+
+        ShowInfo show3 = svc.listShows().stream().filter(s -> s.showId() == 3).findFirst().orElseThrow();
+        SeatInfo seat1B = show3.seats().stream().filter(s -> s.seatNo().equals("1B")).findFirst().orElseThrow();
+        assertTrue(seat1B.available() && !seat1B.foodAttached());
+    }
+
+    @Test
+    void dynamicCrossModuleServiceBindingHandlesAgeBlockedSeatsPricingLoyaltyAndPostCommitFailures() throws Exception {
+        BookingLifecycleService svc = awaitService(BookingLifecycleService.class, 5000);
+        assertNotNull(svc);
+
+        AtomicReference<Map<String, Object>> m1Eligibility = new AtomicReference<>(Map.of("eligible", true, "reason", "Eligible"));
+        AtomicInteger m1LastMovieId = new AtomicInteger(-1);
+        Set<String> m2BlockedSeats = ConcurrentHashMap.newKeySet();
+        Map<String, BigDecimal> m2DynamicPrices = new ConcurrentHashMap<>();
+        AtomicInteger m3NotifyCalls = new AtomicInteger(0);
+        AtomicBoolean m3SawCancelledInDb = new AtomicBoolean(false);
+        AtomicBoolean m3ThrowOnNotify = new AtomicBoolean(false);
+        AtomicInteger m5RedeemCalls = new AtomicInteger(0);
+        AtomicInteger m5AccrueCalls = new AtomicInteger(0);
+        AtomicBoolean m5SawBookingInDb = new AtomicBoolean(false);
+        AtomicBoolean m5ThrowOnAccrue = new AtomicBoolean(false);
+        AtomicBoolean m5ThrowOnRedeem = new AtomicBoolean(false);
+        AtomicReference<BigDecimal> m5RedeemDiscount = new AtomicReference<>(new BigDecimal("5.00"));
+
+        MovieDiscoveryService m1Stub = new MovieDiscoveryService() {
+            @Override public List<Map<String, Object>> searchMovies(String g, String l, Double r, String s) { return List.of(); }
+            @Override public Map<String, Object> submitVerifiedReview(int u, int m, int r, String c) { return Map.of(); }
+            @Override public List<Map<String, Object>> recommendMovies(int u, int limit) { return List.of(); }
+            @Override public Map<String, Object> manageWatchlist(int u, int m, boolean add) { return Map.of(); }
+            @Override public Map<String, Object> checkAgeEligibility(int userId, int movieId) {
+                m1LastMovieId.set(movieId);
+                return m1Eligibility.get();
+            }
+        };
+
+        HallOperationsService m2Stub = new HallOperationsService() {
+            @Override public boolean hasSchedulingConflict(int t, LocalDateTime s, int d, int b) { return false; }
+            @Override public Map<String, Object> updateSeatBlockStatus(int showId, List<String> seats, String reason, boolean blocked) {
+                return Map.of("showId", showId, "blocked", blocked);
+            }
+            @Override public boolean isSeatBlocked(int showId, String seatNo) {
+                return m2BlockedSeats.contains(showId + ":" + seatNo);
+            }
+            @Override public BigDecimal calculateDynamicPrice(int showId, String seatNo, LocalDateTime bookingTime) {
+                return m2DynamicPrices.get(showId + ":" + seatNo);
+            }
+            @Override public List<String> detectAffectedBookings(int showId) {
+                return svc.listBookings().stream()
+                        .filter(b -> b.showId() == showId && "CONFIRMED".equals(b.status()))
+                        .map(CheckoutReceipt::bookingReference)
+                        .toList();
+            }
+            @Override public double calculateHallOccupancyRate(int showId) { return 0.0; }
+        };
+
+        NotificationAnalyticsService m3Stub = new NotificationAnalyticsService() {
+            @Override public Map<String, Object> dispatchSimulatedNotification(int u, String c, String e, String m) { return Map.of(); }
+            @Override public Map<String, Object> joinWaitlist(int userId, int showId) {
+                return Map.of("userId", userId, "showId", showId, "status", "WAITLISTED");
+            }
+            @Override public List<Map<String, Object>> notifyWaitlistOnSeatRelease(int showId, int releasedSeatCount) {
+                m3NotifyCalls.incrementAndGet();
+                // Proves post-commit AND lock-free re-entry (listBookings does not deadlock)
+                boolean sawCancelled = svc.listBookings().stream()
+                        .anyMatch(b -> b.showId() == showId && "CANCELLED".equals(b.status()));
+                m3SawCancelledInDb.set(sawCancelled);
+                if (m3ThrowOnNotify.get()) {
+                    throw new RuntimeException("Simulated OSGi M3 waitlist dispatch failure");
+                }
+                return List.of(Map.of("showId", showId, "releasedSeatCount", releasedSeatCount));
+            }
+            @Override public Map<String, Object> getBoxOfficeAnalytics(LocalDate f, LocalDate t, Integer m, Integer th) { return Map.of(); }
+            @Override public Map<String, Object> getDemandAndCancellationTrends(LocalDate f, LocalDate t) { return Map.of(); }
+            @Override public byte[] exportBoxOfficeReport(String fmt, LocalDate f, LocalDate t) { return new byte[0]; }
+        };
+
+        AuthLoyaltyService m5Stub = new AuthLoyaltyService() {
+            @Override public Map<String, Object> authenticateAndIssueToken(String e, String p) { return Map.of(); }
+            @Override public boolean hasRole(int u, String r) { return true; }
+            @Override public Map<String, Object> accrueLoyaltyPoints(int userId, BigDecimal amountPaid) {
+                m5AccrueCalls.incrementAndGet();
+                // Proves post-commit persistence in H2
+                boolean sawConfirmed = svc.listBookings().stream()
+                        .anyMatch(b -> b.userId() == userId && "CONFIRMED".equals(b.status())
+                                && b.totalPaid().compareTo(amountPaid) == 0);
+                m5SawBookingInDb.set(sawConfirmed);
+                if (m5ThrowOnAccrue.get()) {
+                    throw new RuntimeException("Simulated OSGi M5 loyalty accrual failure");
+                }
+                return Map.of("pointsEarned", amountPaid.intValue());
+            }
+            @Override public BigDecimal redeemPointsForDiscount(int userId, int pointsToRedeem) {
+                m5RedeemCalls.incrementAndGet();
+                if (m5ThrowOnRedeem.get()) {
+                    throw new IllegalArgumentException("Insufficient loyalty points balance");
+                }
+                return m5RedeemDiscount.get();
+            }
+            @Override public List<Map<String, Object>> setAccountActiveAndGetAudit(int u, boolean a, String r) { return List.of(); }
+        };
+
+        ServiceRegistration<MovieDiscoveryService> r1 = ctx.registerService(MovieDiscoveryService.class, m1Stub, null);
+        ServiceRegistration<HallOperationsService> r2 = ctx.registerService(HallOperationsService.class, m2Stub, null);
+        ServiceRegistration<NotificationAnalyticsService> r3 = ctx.registerService(NotificationAnalyticsService.class, m3Stub, null);
+        ServiceRegistration<AuthLoyaltyService> r5 = ctx.registerService(AuthLoyaltyService.class, m5Stub, null);
+
+        try {
+            // Verify shared contract updates (M1 default legacy bridge, M2 List<String>, M3 joinWaitlist)
+            assertTrue(m1Stub.isAgeEligible(1, 1));
+            assertEquals("WAITLISTED", m3Stub.joinWaitlist(1, 1).get("status"));
+
+            // 1. Link 1: M1 denies underage hold with reason (also verify Show #3 maps to movieId=2)
+            m1Eligibility.set(Map.of("eligible", false, "reason", "Rated 18: customer underage"));
+            IllegalArgumentException ageEx = assertThrows(IllegalArgumentException.class,
+                    () -> svc.createSeatHold(1, 3, List.of("1C"), 60L));
+            assertTrue(ageEx.getMessage().contains("AGE_NOT_ELIGIBLE"));
+            assertTrue(ageEx.getMessage().contains("Rated 18: customer underage"));
+            assertEquals(2, m1LastMovieId.get(), "Show #3 (Interstellar IMAX) must pass movieId=2 to M1");
+
+            // 2. Gap 7: M2 blocks maintenance seat 1A on Show #1 -> atomic rejection with SEAT_BLOCKED (1B NOT held!)
+            m1Eligibility.set(Map.of("eligible", true, "reason", "Eligible"));
+            m2BlockedSeats.add("1:1A");
+            IllegalStateException blockedEx = assertThrows(IllegalStateException.class,
+                    () -> svc.createSeatHold(1, 1, List.of("1A", "1B"), 60L));
+            assertTrue(blockedEx.getMessage().contains("SEAT_BLOCKED"));
+            assertTrue(blockedEx.getMessage().contains("1A"));
+
+            // 3. Link 2: Dynamic pricing overrides Classic seat 1B from RM 18 -> RM 32.50
+            m2DynamicPrices.put("1:1B", new BigDecimal("32.50"));
+            SeatHoldDto dynHold = svc.createSeatHold(1, 1, List.of("1B"), 120L);
+            assertEquals(0, new BigDecimal("32.50").compareTo(dynHold.seatSubtotal()));
+
+            // 4. Rule 3: Declined payment (0000 and DECLINE) with pointsToRedeem=200 must NEVER deduct points
+            IllegalStateException decline0 = assertThrows(IllegalStateException.class,
+                    () -> svc.checkout(dynHold.holdToken(), "CARD", "VISA-0000", null, Map.of(), 200));
+            assertTrue(decline0.getMessage().contains("SIMULATED_PAYMENT_DECLINED"));
+            assertEquals(0, m5RedeemCalls.get(), "Declined payment (0000) must not redeem points");
+            assertEquals(0, m5AccrueCalls.get(), "Declined payment (0000) must not accrue points");
+
+            IllegalStateException declineKw = assertThrows(IllegalStateException.class,
+                    () -> svc.checkout(dynHold.holdToken(), "CARD", "CARD-DECLINE", null, Map.of(), 200));
+            assertTrue(declineKw.getMessage().contains("SIMULATED_PAYMENT_DECLINED"));
+            assertEquals(0, m5RedeemCalls.get(), "Declined payment (DECLINE) must not redeem points");
+
+            // 4b. M5 insufficient points throws -> checkout rolls back and hold stays ACTIVE, zero accrual
+            m5ThrowOnRedeem.set(true);
+            assertThrows(IllegalArgumentException.class,
+                    () -> svc.checkout(dynHold.holdToken(), "CARD", "VISA-4242", null, Map.of(), 9999));
+            assertEquals(1, m5RedeemCalls.get());
+            assertEquals(0, m5AccrueCalls.get());
+            assertEquals("ACTIVE", svc.getSeatHold(dynHold.holdToken()).status());
+            m5ThrowOnRedeem.set(false);
+            m5RedeemCalls.set(0);
+
+            // 5. Rule 3 + Link 3a + Rule 2 + Link 3b: Approved payment redeems 200 pts (-RM 5.00 -> RM 27.50),
+            //    and post-commit M5 accrual failure NEVER rolls back the confirmed booking!
+            m5ThrowOnAccrue.set(true);
+            CheckoutReceipt receipt = svc.checkout(dynHold.holdToken(), "CARD", "VISA-4242", null, Map.of(), 200);
+            assertEquals("CONFIRMED", receipt.status());
+            assertEquals(200, receipt.pointsRedeemed());
+            assertEquals(0, new BigDecimal("5.00").compareTo(receipt.loyaltyDiscountAmount()));
+            assertEquals(0, new BigDecimal("27.50").compareTo(receipt.totalPaid()));
+            assertEquals(1, m5RedeemCalls.get());
+            assertEquals(1, m5AccrueCalls.get());
+            assertTrue(m5SawBookingInDb.get(), "M5 accrueLoyaltyPoints must run strictly AFTER DB commit");
+            assertTrue(m2Stub.detectAffectedBookings(1).contains(receipt.bookingReference()),
+                    "M2.detectAffectedBookings must return List<String> containing the booking reference");
+
+            // 6. Rule 2 + Link 4: Post-commit M3 waitlist failure NEVER rolls back cancellation or seat release!
+            m3ThrowOnNotify.set(true);
+            CancelReceipt cancel = svc.cancelBooking(receipt.bookingReference(), "Customer cancel", false);
+            assertEquals("CANCELLED", cancel.status());
+            assertEquals(1, m3NotifyCalls.get());
+            assertTrue(m3SawCancelledInDb.get(), "M3 notifyWaitlistOnSeatRelease must run strictly AFTER DB commit");
+            ShowInfo show1After = svc.listShows().stream().filter(s -> s.showId() == 1).findFirst().orElseThrow();
+            SeatInfo seat1BAfter = show1After.seats().stream().filter(s -> s.seatNo().equals("1B")).findFirst().orElseThrow();
+            assertTrue(seat1BAfter.available(), "Seat 1B must remain released in H2 despite M3 exception");
+        } finally {
+            r1.unregister();
+            r2.unregister();
+            r3.unregister();
+            r5.unregister();
+        }
+
+        // 7. Dynamic Unbind Verification: After unregistering M1/M2/M3/M5, seat 1A (previously blocked by M2!)
+        //    is immediately holdable at base price RM 18.00 and pointsToRedeem > 0 reports LOYALTY_SERVICE_UNAVAILABLE
+        SeatHoldDto fallbackHold = svc.createSeatHold(1, 1, List.of("1A"), 60L);
+        assertEquals(0, new BigDecimal("18.00").compareTo(fallbackHold.seatSubtotal()));
+        IllegalStateException afterUnbind = assertThrows(IllegalStateException.class,
+                () -> svc.checkout(fallbackHold.holdToken(), "CARD", "VISA-4242", null, Map.of(), 100));
+        assertTrue(afterUnbind.getMessage().contains("LOYALTY_SERVICE_UNAVAILABLE"));
+        svc.releaseSeatHold(fallbackHold.holdToken());
     }
 
     private Bundle findBundle(String bsn) {

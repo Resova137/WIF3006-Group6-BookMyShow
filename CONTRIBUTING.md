@@ -62,7 +62,26 @@ Follow the exact blueprint in `osgi/module4-booking`:
 
 ---
 
-## 4. Shared Google Doc Report Guidelines (`Final Report` Tab)
+## 4. Cross-Module Integration Rules (Aligned with Shared `Module Connections` Tab)
+
+1. **Always wire peer modules optionally (prevents missing-module and circular-dependency failures):**
+   - **Spring Boot:** Inject `ObjectProvider<PeerService>` via constructor and resolve lazily with `provider.getIfAvailable()`.
+   - **OSGi:** Bind with `@Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC, policyOption = ReferencePolicyOption.GREEDY)` on a `volatile` field and snapshot to a local variable before use.
+2. **Isolate post-commit side effects:** Trigger loyalty points accrual (`M5.accrueLoyaltyPoints`) and waitlist seat-release alerts (`M3.notifyWaitlistOnSeatRelease`) strictly **after** the booking/cancellation database transaction has committed (in Spring Boot via `PROPAGATION_REQUIRES_NEW` / `TransactionSynchronization.afterCommit()`; in OSGi after `conn.commit()` and lock release) inside `try/catch` so downstream failures never undo a saved booking or cancellation.
+3. **Never redeem loyalty points before payment passes:** `pointsToRedeem` defaults to `0` (works without Module 5). When `pointsToRedeem > 0`, verify Module 5 availability first (`LOYALTY_SERVICE_UNAVAILABLE` if absent), validate payment details next, and call `M5.redeemPointsForDiscount` only after payment passes.
+4. **Keep shared interfaces synchronized across both frameworks:** Any contract change must be updated identically in `spring-boot/src/main/java/com/example/bookmyshow/moduleX/api/` and `osgi/bookmyshow-api/src/main/java/com/group6/bms/api/moduleX/`:
+   - `MovieDiscoveryService`: `checkAgeEligibility(int userId, int movieId)` returning `{eligible, reason}` (`default boolean isAgeEligible(...)` retained for backwards compatibility).
+   - `HallOperationsService`: `isSeatBlocked(int showId, String seatNo)` (Gap 7) and `List<String> detectAffectedBookings(int showId)` returning booking reference strings (Gap 3).
+   - `NotificationAnalyticsService`: `joinWaitlist(int userId, int showId)` (Gap 5) and `notifyWaitlistOnSeatRelease(int showId, int releasedSeatCount)`.
+   - `BookingLifecycleService`: optional `pointsToRedeem` (default `0`) on checkout and optional `cinemaInitiated` (default `false`; `true` grants `100%` full refund on cinema-cancelled shows, Gap 4).
+5. **Reading Module 4 bookings & Gap 6 design boundary:**
+   - **Spring Boot:** Modules 1, 2 and 3 should read bookings from `BookingOrderRepository` (not upstream `TicketRepository`, because cancellation preserves upstream `Ticket` rows).
+   - **OSGi:** Call `BookingLifecycleService.listBookings()` and join `showId` with `listShows()` when showtime metadata is needed.
+   - **Gap 6 boundary:** Loyalty points accrued on a confirmed booking are intentionally **not** reversed upon cancellation; do not add a points-clawback call without group agreement.
+
+---
+
+## 5. Shared Google Doc Report Guidelines (`Final Report` Tab)
 
 - **Hard Report Limit:** **30 pages maximum, double-spaced**, A4, 1-inch margins, pure black (`#000000`) Times New Roman, unshaded white tables (`#FFFFFF`).
 - **Per-Member Page Budget:** To keep the combined 5-member report safely under 30 pages, please keep your total contribution across Sections `5.1`, `7.X` and `8.X` to **`1.75–2.0` pages**:

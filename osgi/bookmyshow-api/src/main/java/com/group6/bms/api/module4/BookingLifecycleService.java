@@ -28,12 +28,23 @@ public interface BookingLifecycleService {
     /** M4.2: Validate promo code eligibility and preview discount. */
     PromoCheckResult validatePromo(String code, BigDecimal subtotal, boolean hasCombo);
 
-    /** M4.3 + M4.5: Sandbox checkout (CARD/FPX/EWALLET) with F&B combos, promo code and offline QR payload. */
-    CheckoutReceipt checkout(String holdToken, String paymentMethod, String paymentDetails,
-                             String promoCode, Map<String, Integer> comboQuantities);
+    /** M4.3 + M4.5: Sandbox checkout (CARD/FPX/EWALLET) with F&B combos, promo code and offline QR payload (pointsToRedeem = 0). */
+    default CheckoutReceipt checkout(String holdToken, String paymentMethod, String paymentDetails,
+                                     String promoCode, Map<String, Integer> comboQuantities) {
+        return checkout(holdToken, paymentMethod, paymentDetails, promoCode, comboQuantities, 0);
+    }
 
-    /** M4.4: Policy-based cancellation with tiered refund (on total paid incl. F&B) and atomic seat release. */
-    CancelReceipt cancelBooking(String bookingReference, String reason);
+    /** M4.3 + M4.5 + Link 3a: Sandbox checkout with optional Module 5 loyalty points redemption. */
+    CheckoutReceipt checkout(String holdToken, String paymentMethod, String paymentDetails,
+                             String promoCode, Map<String, Integer> comboQuantities, int pointsToRedeem);
+
+    /** M4.4: Policy-based customer cancellation with tiered refund (80%/50%/0% on total paid incl. F&B) and atomic seat release. */
+    default CancelReceipt cancelBooking(String bookingReference, String reason) {
+        return cancelBooking(bookingReference, reason, false);
+    }
+
+    /** M4.4 + Gap 4: Cancellation supporting cinema-initiated full refund (100% when cinemaInitiated=true, otherwise 80%/50%/0% tiers). */
+    CancelReceipt cancelBooking(String bookingReference, String reason, boolean cinemaInitiated);
 
     /** Query helpers for Gogo CLI and OSGi integration tests. */
     List<ShowInfo> listShows();

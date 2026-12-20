@@ -68,7 +68,15 @@ public class BookingOrder {
     @Column(nullable = false, precision = 10, scale = 2)
     private BigDecimal discountAmount;
 
-    /** Actual total paid including seat subtotal + F&B combo total - promo discount. */
+    @Builder.Default
+    @Column(nullable = false)
+    private int pointsRedeemed = 0;
+
+    @Builder.Default
+    @Column(nullable = false, precision = 10, scale = 2)
+    private BigDecimal loyaltyDiscountAmount = BigDecimal.ZERO;
+
+    /** Actual total paid including seat subtotal + F&B combo total - promo and loyalty discounts. */
     @Column(nullable = false, precision = 10, scale = 2)
     private BigDecimal totalPaid;
 

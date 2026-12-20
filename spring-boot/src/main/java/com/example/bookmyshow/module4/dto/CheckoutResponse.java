@@ -32,6 +32,8 @@ public class CheckoutResponse {
     private boolean foodAttached;
     private String promoCode;
     private BigDecimal discountAmount;
+    private int pointsRedeemed;
+    private BigDecimal loyaltyDiscountAmount;
     private BigDecimal totalPaid;
     private PaymentMethod paymentMethod;
     private PaymentStatus paymentStatus;

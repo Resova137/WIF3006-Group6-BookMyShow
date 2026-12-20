@@ -88,7 +88,7 @@ public class BookingLifecycleController {
     }
 
     @PostMapping("/checkout")
-    @Operation(summary = "M4.3 + M4.5: Simulated sandbox checkout (CARD/FPX/EWALLET), F&B combo bundling and offline ZXing QR e-ticket")
+    @Operation(summary = "M4.3 + M4.5: Simulated sandbox checkout (CARD/FPX/EWALLET), F&B combos, optional Module 5 pointsToRedeem and offline ZXing QR e-ticket")
     public ResponseEntity<CheckoutResponse> checkout(@Valid @RequestBody CheckoutRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(bookingLifecycleService.checkout(request));
     }
@@ -106,7 +106,7 @@ public class BookingLifecycleController {
     }
 
     @PostMapping("/bookings/{bookingReference}/cancel")
-    @Operation(summary = "M4.4: Policy-based ticket cancellation with tiered refund (80%/50%/0%) and atomic seat release")
+    @Operation(summary = "M4.4: Policy-based ticket cancellation with tiered refund (80%/50%/0%) or 100% cinema-initiated refund and atomic seat release")
     public CancelBookingResponse cancelBooking(@PathVariable String bookingReference,
                                                @RequestBody(required = false) CancelBookingRequest request) {
         return bookingLifecycleService.cancelBooking(bookingReference,

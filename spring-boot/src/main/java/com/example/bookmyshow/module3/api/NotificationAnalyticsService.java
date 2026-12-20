@@ -14,7 +14,10 @@ public interface NotificationAnalyticsService {
     /** M3.1 Pluggable simulated notification dispatcher (email / in-app alerts). */
     Map<String, Object> dispatchSimulatedNotification(int userId, String channel, String eventType, String message);
 
-    /** M3.2 Sold-out show waitlist enrolment and automatic seat-release alert. */
+    /** M3.2 Enrol a customer on the sold-out show waitlist (Gap 5). */
+    Map<String, Object> joinWaitlist(int userId, int showId);
+
+    /** M3.2 Sold-out show waitlist automatic seat-release alert. */
     List<Map<String, Object>> notifyWaitlistOnSeatRelease(int showId, int releasedSeatCount);
 
     /** M3.3 Multi-dimensional box-office revenue and occupancy analytics dashboard. */

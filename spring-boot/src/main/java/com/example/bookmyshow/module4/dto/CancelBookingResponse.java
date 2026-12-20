@@ -20,6 +20,7 @@ public class CancelBookingResponse {
     private long hoursBeforeShow;
     private String refundTierLabel;
     private int refundPercent;
+    private boolean cinemaInitiated;
     private BigDecimal totalPaidBasis;
     private BigDecimal refundAmount;
     private String refundReference;
