@@ -65,6 +65,7 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
     private final ObjectProvider<NotificationAnalyticsService> notificationAnalyticsProvider;
     private final ObjectProvider<AuthLoyaltyService> authLoyaltyProvider;
     private final TransactionTemplate transactionTemplate;
+    private final TransactionTemplate readOnlyTransactionTemplate;
     private final TransactionTemplate requiresNewTransactionTemplate;
 
     public BookingLifecycleServiceImpl(
@@ -100,13 +101,81 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
         this.notificationAnalyticsProvider = notificationAnalyticsProvider;
         this.authLoyaltyProvider = authLoyaltyProvider;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.readOnlyTransactionTemplate = new TransactionTemplate(transactionManager);
+        this.readOnlyTransactionTemplate.setReadOnly(true);
         this.requiresNewTransactionTemplate = new TransactionTemplate(transactionManager);
         this.requiresNewTransactionTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     @Override
-    @Transactional
     public SeatHoldResponse createSeatHold(SeatHoldRequest request) {
+        List<String> requestedSeats = normaliseSeats(request.getSeatNumbers());
+
+        HoldPrecheck precheck = readOnlyTransactionTemplate.execute(status -> loadHoldPrecheck(request, requestedSeats));
+        if (precheck == null) {
+            throw new IllegalStateException("Hold precheck returned no result.");
+        }
+
+        // Link 1: Optional Module 1 age-rating eligibility check (outside write transaction; degrades safely if M1 is absent).
+        MovieDiscoveryService m1 = movieDiscoveryProvider.getIfAvailable();
+        if (m1 == null) {
+            log.info("Module 1 unavailable; allowing seat hold (age not checked) for userId={} showId={}",
+                    request.getUserId(), precheck.showId());
+        } else if (precheck.movieId() != null) {
+            Map<String, Object> ageResult = m1.checkAgeEligibility(request.getUserId(), precheck.movieId());
+            if (ageResult == null) {
+                log.warn("Module 1 returned null eligibility for userId={} movieId={}; allowing hold (age not checked).",
+                        request.getUserId(), precheck.movieId());
+            } else if (!isAgeEligibilityApproved(ageResult)) {
+                Object reasonObj = ageResult.get("reason");
+                String reason = (reasonObj != null && !String.valueOf(reasonObj).isBlank())
+                        ? String.valueOf(reasonObj)
+                        : "Customer does not meet the age rating requirement for this movie.";
+                throw new BusinessValidationException("AGE_NOT_ELIGIBLE", reason);
+            }
+        }
+
+        List<String> missingSeats = requestedSeats.stream()
+                .filter(s -> !precheck.seatBasePrices().containsKey(s))
+                .toList();
+        if (!missingSeats.isEmpty()) {
+            throw new BusinessValidationException("INVALID_SEAT_NO",
+                    "Requested seat(s) do not exist for show " + precheck.showId() + ": " + String.join(", ", missingSeats));
+        }
+
+        // Gap 7: Optional Module 2 maintenance/VIP seat blocking check (outside write transaction / lock-free).
+        HallOperationsService m2 = hallOperationsProvider.getIfAvailable();
+        if (m2 != null) {
+            List<String> blockedSeats = new ArrayList<>();
+            for (String seatNo : requestedSeats) {
+                if (m2.isSeatBlocked(precheck.showId(), seatNo)) {
+                    blockedSeats.add(seatNo);
+                }
+            }
+            if (!blockedSeats.isEmpty()) {
+                throw new BookingConflictException("SEAT_BLOCKED",
+                        "One or more requested seats are blocked for maintenance or VIP use: " + String.join(", ", blockedSeats));
+            }
+        }
+
+        // Link 2: Optional Module 2 dynamic pricing isolated in REQUIRES_NEW outside our pessimistic write transaction
+        // so a @Transactional M2 exception never poisons our hold transaction and re-entrant M2 reads never hit lock timeouts.
+        LocalDateTime pricingTime = LocalDateTime.now(clock);
+        BigDecimal subtotal = BigDecimal.ZERO;
+        for (String seatNo : requestedSeats) {
+            subtotal = subtotal.add(resolveSeatPrice(m2, precheck.showId(), seatNo, precheck.seatBasePrices().get(seatNo), pricingTime));
+        }
+        final BigDecimal resolvedSubtotal = subtotal.setScale(2, RoundingMode.HALF_UP);
+
+        SeatHoldResponse response = transactionTemplate.execute(
+                status -> executeCreateSeatHoldInTransaction(request, precheck.showId(), requestedSeats, precheck.ttlSeconds(), resolvedSubtotal));
+        if (response == null) {
+            throw new IllegalStateException("Seat hold transaction returned no response.");
+        }
+        return response;
+    }
+
+    private HoldPrecheck loadHoldPrecheck(SeatHoldRequest request, List<String> requestedSeats) {
         userRepository.findById(request.getUserId())
                 .orElseThrow(() -> new ResourceNotFoundException("USER_NOT_FOUND",
                         "User not found: " + request.getUserId()));
@@ -115,7 +184,6 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                 .orElseThrow(() -> new ResourceNotFoundException("SHOW_NOT_FOUND",
                         "Show not found: " + request.getShowId()));
 
-        List<String> requestedSeats = normaliseSeats(request.getSeatNumbers());
         if (requestedSeats.isEmpty()) {
             throw new BusinessValidationException("EMPTY_SEATS", "At least one valid seat number is required.");
         }
@@ -129,24 +197,19 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
             ttlSeconds = override;
         }
 
-        // Link 1: Optional Module 1 age-rating eligibility check (degrades safely if M1 is not present).
-        MovieDiscoveryService m1 = movieDiscoveryProvider.getIfAvailable();
-        if (m1 == null) {
-            log.info("Module 1 unavailable; allowing seat hold (age not checked) for userId={} showId={}",
-                    request.getUserId(), show.getId());
-        } else if (show.getMovie() != null) {
-            Map<String, Object> ageResult = m1.checkAgeEligibility(request.getUserId(), show.getMovie().getId());
-            if (ageResult == null) {
-                log.warn("Module 1 returned null eligibility for userId={} movieId={}; allowing hold (age not checked).",
-                        request.getUserId(), show.getMovie().getId());
-            } else if (!isAgeEligibilityApproved(ageResult)) {
-                Object reasonObj = ageResult.get("reason");
-                String reason = (reasonObj != null && !String.valueOf(reasonObj).isBlank())
-                        ? String.valueOf(reasonObj)
-                        : "Customer does not meet the age rating requirement for this movie.";
-                throw new BusinessValidationException("AGE_NOT_ELIGIBLE", reason);
-            }
+        Map<String, Integer> seatBasePrices = new LinkedHashMap<>();
+        for (ShowSeat seat : showSeatRepository.findByShowIdOrderBySeatNoAsc(show.getId())) {
+            seatBasePrices.put(seat.getSeatNo(), seat.getPrice());
         }
+        Integer movieId = show.getMovie() != null ? show.getMovie().getId() : null;
+        return new HoldPrecheck(show.getId(), movieId, ttlSeconds, seatBasePrices);
+    }
+
+    private SeatHoldResponse executeCreateSeatHoldInTransaction(
+            SeatHoldRequest request, int showId, List<String> requestedSeats, long ttlSeconds, BigDecimal subtotal) {
+        Show show = showRepository.findById(showId)
+                .orElseThrow(() -> new ResourceNotFoundException("SHOW_NOT_FOUND",
+                        "Show not found: " + showId));
 
         // Acquire pessimistic write locks on requested ShowSeat rows in sorted order to prevent deadlocks and double-booking.
         List<ShowSeat> lockedSeats = showSeatRepository.findByShowIdAndSeatNoInForUpdate(show.getId(), requestedSeats);
@@ -171,30 +234,16 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
             }
         }
 
-        // Gap 7 + atomic conflict guard: check Module 2 maintenance/VIP blocking and seat availability without partial locking.
-        HallOperationsService m2 = hallOperationsProvider.getIfAvailable();
-        List<String> blockedSeats = new ArrayList<>();
+        // Atomic conflict guard: reject entire hold without partial locking if any seat is booked or actively held.
         List<String> conflictingSeats = new ArrayList<>();
         for (ShowSeat seat : lockedSeats) {
-            if (m2 != null && m2.isSeatBlocked(show.getId(), seat.getSeatNo())) {
-                blockedSeats.add(seat.getSeatNo());
-            } else if (!seat.isAvailable() || activelyHeldSeats.contains(seat.getSeatNo())) {
+            if (!seat.isAvailable() || activelyHeldSeats.contains(seat.getSeatNo())) {
                 conflictingSeats.add(seat.getSeatNo());
             }
-        }
-        if (!blockedSeats.isEmpty()) {
-            throw new BookingConflictException("SEAT_BLOCKED",
-                    "One or more requested seats are blocked for maintenance or VIP use: " + String.join(", ", blockedSeats));
         }
         if (!conflictingSeats.isEmpty()) {
             throw new BookingConflictException("SEAT_CONFLICT",
                     "One or more requested seats are already booked or held: " + String.join(", ", conflictingSeats));
-        }
-
-        // Link 2: Optional Module 2 dynamic pricing (falls back to ShowSeat base price if M2 is absent).
-        BigDecimal subtotal = BigDecimal.ZERO;
-        for (ShowSeat seat : lockedSeats) {
-            subtotal = subtotal.add(resolveSeatPrice(m2, show.getId(), seat, now));
         }
 
         String holdToken = "HOLD-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
@@ -203,7 +252,7 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                 .userId(request.getUserId())
                 .showId(show.getId())
                 .seatNumbers(String.join(",", requestedSeats))
-                .seatSubtotal(subtotal.setScale(2, RoundingMode.HALF_UP))
+                .seatSubtotal(subtotal)
                 .status(HoldStatus.ACTIVE)
                 .createdAt(now)
                 .expiresAt(now.plusSeconds(ttlSeconds))
@@ -417,10 +466,14 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
             BigDecimal redeemed;
             try {
                 redeemed = m5.redeemPointsForDiscount(user.getId(), pointsToRedeem);
-            } catch (BusinessValidationException ex) {
+            } catch (BusinessValidationException | BookingConflictException | ResourceNotFoundException
+                     | ServiceUnavailableException | SimulatedPaymentDeclinedException ex) {
                 throw ex;
-            } catch (IllegalArgumentException | IllegalStateException ex) {
-                throw new BusinessValidationException("LOYALTY_REDEMPTION_FAILED", ex.getMessage());
+            } catch (RuntimeException ex) {
+                String message = (ex.getMessage() != null && !ex.getMessage().isBlank())
+                        ? ex.getMessage()
+                        : "Loyalty points redemption failed.";
+                throw new BusinessValidationException("LOYALTY_REDEMPTION_FAILED", message);
             }
             if (redeemed == null) {
                 redeemed = BigDecimal.ZERO;
@@ -708,7 +761,9 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
         map.put("tierMidHours", policy.getTierMidHours());
         map.put("tierMidRefundPercent", policy.getTierMidRefundPercent());
         map.put("tierLowRefundPercent", policy.getTierLowRefundPercent());
-        map.put("refundBasis", "Total amount paid (including F&B concessions after promo discount)");
+        map.put("cinemaInitiatedRefundPercent", 100);
+        map.put("loyaltyPointsReversedOnCancel", false);
+        map.put("refundBasis", "Total amount paid (including F&B concessions after promo and loyalty discounts; 100% if cinema-initiated; accrued loyalty points not reversed on cancellation)");
         return map;
     }
 
@@ -866,22 +921,23 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
         return eligible instanceof String s && Boolean.parseBoolean(s.trim());
     }
 
-    private BigDecimal resolveSeatPrice(HallOperationsService m2, int showId, ShowSeat seat, LocalDateTime bookingTime) {
-        BigDecimal basePrice = BigDecimal.valueOf(seat.getPrice()).setScale(2, RoundingMode.HALF_UP);
+    private BigDecimal resolveSeatPrice(HallOperationsService m2, int showId, String seatNo, int basePriceInt, LocalDateTime bookingTime) {
+        BigDecimal basePrice = BigDecimal.valueOf(basePriceInt).setScale(2, RoundingMode.HALF_UP);
         if (m2 == null) {
             return basePrice;
         }
         try {
-            BigDecimal dynamicPrice = m2.calculateDynamicPrice(showId, seat.getSeatNo(), bookingTime);
+            BigDecimal dynamicPrice = requiresNewTransactionTemplate.execute(
+                    status -> m2.calculateDynamicPrice(showId, seatNo, bookingTime));
             if (dynamicPrice != null && dynamicPrice.compareTo(BigDecimal.ZERO) > 0) {
                 return dynamicPrice.setScale(2, RoundingMode.HALF_UP);
             }
             log.warn("Module 2 returned non-positive/null dynamic price ({}) for showId={} seat={}; falling back to base price RM {}.",
-                    dynamicPrice, showId, seat.getSeatNo(), basePrice);
+                    dynamicPrice, showId, seatNo, basePrice);
             return basePrice;
         } catch (RuntimeException ex) {
             log.warn("Module 2 calculateDynamicPrice failed for showId={} seat={}: {}; falling back to base price RM {}.",
-                    showId, seat.getSeatNo(), ex.getMessage(), basePrice);
+                    showId, seatNo, ex.getMessage(), basePrice);
             return basePrice;
         }
     }
@@ -907,6 +963,12 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
             safeNewTx.run();
         }
     }
+
+    private record HoldPrecheck(
+            int showId,
+            Integer movieId,
+            long ttlSeconds,
+            Map<String, Integer> seatBasePrices) {}
 
     private record CancelTransactionResult(
             CancelBookingResponse response,

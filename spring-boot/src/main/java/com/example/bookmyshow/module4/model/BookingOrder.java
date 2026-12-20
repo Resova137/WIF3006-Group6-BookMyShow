@@ -8,6 +8,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.ColumnDefault;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -69,10 +70,12 @@ public class BookingOrder {
     private BigDecimal discountAmount;
 
     @Builder.Default
+    @ColumnDefault("0")
     @Column(nullable = false)
     private int pointsRedeemed = 0;
 
     @Builder.Default
+    @ColumnDefault("0.00")
     @Column(nullable = false, precision = 10, scale = 2)
     private BigDecimal loyaltyDiscountAmount = BigDecimal.ZERO;
 

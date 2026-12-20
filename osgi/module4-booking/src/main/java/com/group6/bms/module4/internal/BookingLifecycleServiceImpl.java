@@ -353,53 +353,95 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
             ttl = ttlSecondsOverride;
         }
 
+        // Phase 1 (lock-free read): resolve movieId and seat base prices before invoking external OSGi services
+        // so peer modules (e.g. M2 occupancy pricing reading listShows()) never hit bookingLock/H2 lock timeouts.
+        int movieId;
+        Map<String, Integer> seatBasePrices = new LinkedHashMap<>();
+        try (Connection conn = dataSource.getConnection()) {
+            try (PreparedStatement ps = conn.prepareStatement("SELECT id, movie_id FROM shows WHERE id = ?")) {
+                ps.setInt(1, showId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new IllegalArgumentException("SHOW_NOT_FOUND: Show " + showId + " does not exist.");
+                    }
+                    movieId = rs.getInt("movie_id");
+                }
+            }
+            try (PreparedStatement ps = conn.prepareStatement("SELECT seat_no, price FROM show_seats WHERE show_id = ?")) {
+                ps.setInt(1, showId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        seatBasePrices.put(rs.getString("seat_no"), rs.getInt("price"));
+                    }
+                }
+            }
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Database error pre-checking seat hold", ex);
+        }
+
+        // Link 1: Optional Module 1 age-rating eligibility check (lock-free; degrades safely if M1 is not bound).
+        MovieDiscoveryService m1 = this.movieDiscovery;
+        if (m1 == null) {
+            System.out.println("[OSGi Module 4] Module 1 unavailable; allowing seat hold (age not checked) for userId="
+                    + userId + " showId=" + showId);
+        } else {
+            Map<String, Object> ageResult = m1.checkAgeEligibility(userId, movieId);
+            if (ageResult == null) {
+                System.out.println("[OSGi Module 4] Module 1 returned null eligibility for userId=" + userId
+                        + " movieId=" + movieId + "; allowing hold (age not checked).");
+            } else if (!isAgeEligibilityApproved(ageResult)) {
+                Object reasonObj = ageResult.get("reason");
+                String reason = (reasonObj != null && !String.valueOf(reasonObj).isBlank())
+                        ? String.valueOf(reasonObj)
+                        : "Customer does not meet the age rating requirement for this movie.";
+                throw new IllegalArgumentException("AGE_NOT_ELIGIBLE: " + reason);
+            }
+        }
+
+        for (String seatNo : requested) {
+            if (!seatBasePrices.containsKey(seatNo)) {
+                throw new IllegalArgumentException("INVALID_SEAT_NO: Seat " + seatNo + " does not exist for show " + showId);
+            }
+        }
+
+        // Gap 7: Optional Module 2 maintenance/VIP seat blocking check (lock-free; rejects atomically without partial locking).
+        HallOperationsService m2 = this.hallOperations;
+        if (m2 != null) {
+            List<String> blockedSeats = new ArrayList<>();
+            for (String seatNo : requested) {
+                if (m2.isSeatBlocked(showId, seatNo)) {
+                    blockedSeats.add(seatNo);
+                }
+            }
+            if (!blockedSeats.isEmpty()) {
+                throw new IllegalStateException("SEAT_BLOCKED: One or more requested seats are blocked for maintenance or VIP use: "
+                        + String.join(", ", blockedSeats));
+            }
+        }
+
+        // Link 2: Optional Module 2 dynamic pricing (lock-free; falls back to base seat price when M2 is absent or fails).
+        LocalDateTime pricingTime = LocalDateTime.now();
+        BigDecimal subtotal = BigDecimal.ZERO;
+        for (String seatNo : requested) {
+            subtotal = subtotal.add(resolveSeatPrice(m2, showId, seatNo, seatBasePrices.get(seatNo), pricingTime));
+        }
+        subtotal = subtotal.setScale(2, RoundingMode.HALF_UP);
+
+        // Phase 2: Acquire exclusive booking lock and DB row locks to commit the seat hold atomically.
         bookingLock.lock();
         try (Connection conn = dataSource.getConnection()) {
+            LocalDateTime now = LocalDateTime.now();
+            // Sweep expired holds in auto-commit mode first so a subsequent SEAT_CONFLICT rollback never reverts expiry.
+            expireStaleHoldsInternal(conn, now);
+
             conn.setAutoCommit(false);
             try {
-                LocalDateTime now = LocalDateTime.now();
-                expireStaleHoldsInternal(conn, now);
-
-                // Verify show exists and resolve movieId for Link 1 age-eligibility check
-                int movieId;
-                try (PreparedStatement ps = conn.prepareStatement("SELECT id, movie_id FROM shows WHERE id = ?")) {
-                    ps.setInt(1, showId);
-                    try (ResultSet rs = ps.executeQuery()) {
-                        if (!rs.next()) {
-                            throw new IllegalArgumentException("SHOW_NOT_FOUND: Show " + showId + " does not exist.");
-                        }
-                        movieId = rs.getInt("movie_id");
-                    }
-                }
-
-                // Link 1: Optional Module 1 age-rating eligibility check (degrades safely if M1 is not bound).
-                MovieDiscoveryService m1 = this.movieDiscovery;
-                if (m1 == null) {
-                    System.out.println("[OSGi Module 4] Module 1 unavailable; allowing seat hold (age not checked) for userId="
-                            + userId + " showId=" + showId);
-                } else {
-                    Map<String, Object> ageResult = m1.checkAgeEligibility(userId, movieId);
-                    if (ageResult == null) {
-                        System.out.println("[OSGi Module 4] Module 1 returned null eligibility for userId=" + userId
-                                + " movieId=" + movieId + "; allowing hold (age not checked).");
-                    } else if (!isAgeEligibilityApproved(ageResult)) {
-                        Object reasonObj = ageResult.get("reason");
-                        String reason = (reasonObj != null && !String.valueOf(reasonObj).isBlank())
-                                ? String.valueOf(reasonObj)
-                                : "Customer does not meet the age rating requirement for this movie.";
-                        throw new IllegalArgumentException("AGE_NOT_ELIGIBLE: " + reason);
-                    }
-                }
-
                 Set<String> activelyHeld = getActiveHeldSeats(conn, showId, now);
-                HallOperationsService m2 = this.hallOperations;
-                List<String> blockedSeats = new ArrayList<>();
                 List<String> conflicts = new ArrayList<>();
-                Map<String, Integer> basePrices = new LinkedHashMap<>();
 
                 for (String seatNo : requested) {
                     try (PreparedStatement ps = conn.prepareStatement(
-                            "SELECT price, is_available FROM show_seats WHERE show_id = ? AND seat_no = ? FOR UPDATE")) {
+                            "SELECT is_available FROM show_seats WHERE show_id = ? AND seat_no = ? FOR UPDATE")) {
                         ps.setInt(1, showId);
                         ps.setString(2, seatNo);
                         try (ResultSet rs = ps.executeQuery()) {
@@ -407,35 +449,19 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                                 throw new IllegalArgumentException("INVALID_SEAT_NO: Seat " + seatNo + " does not exist for show " + showId);
                             }
                             boolean available = rs.getBoolean("is_available");
-                            int price = rs.getInt("price");
-                            basePrices.put(seatNo, price);
-                            if (m2 != null && m2.isSeatBlocked(showId, seatNo)) {
-                                blockedSeats.add(seatNo);
-                            } else if (!available || activelyHeld.contains(seatNo)) {
+                            if (!available || activelyHeld.contains(seatNo)) {
                                 conflicts.add(seatNo);
                             }
                         }
                     }
                 }
 
-                // Gap 7: Reject atomically without partial locking if any seat is maintenance/VIP blocked by Module 2.
-                if (!blockedSeats.isEmpty()) {
-                    throw new IllegalStateException("SEAT_BLOCKED: One or more requested seats are blocked for maintenance or VIP use: "
-                            + String.join(", ", blockedSeats));
-                }
                 if (!conflicts.isEmpty()) {
                     throw new IllegalStateException("SEAT_CONFLICT: Seats already booked or held: " + String.join(", ", conflicts));
                 }
 
-                // Link 2: Optional Module 2 dynamic pricing (falls back to base seat price when M2 is absent).
-                BigDecimal subtotal = BigDecimal.ZERO;
-                for (Map.Entry<String, Integer> entry : basePrices.entrySet()) {
-                    subtotal = subtotal.add(resolveSeatPrice(m2, showId, entry.getKey(), entry.getValue(), now));
-                }
-
                 String token = "HOLD-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
                 LocalDateTime expiresAt = now.plusSeconds(ttl);
-                subtotal = subtotal.setScale(2, RoundingMode.HALF_UP);
 
                 try (PreparedStatement ps = conn.prepareStatement(
                         "INSERT INTO seat_holds VALUES (?, ?, ?, ?, ?, 'ACTIVE', ?, ?)")) {
@@ -538,14 +564,42 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
         CheckoutReceipt receipt;
         bookingLock.lock();
         try (Connection conn = dataSource.getConnection()) {
+            LocalDateTime now = LocalDateTime.now();
+            // Sweep expired holds in auto-commit mode first so a HOLD_NOT_ACTIVE or payment-decline rollback never reverts expiry.
+            expireStaleHoldsInternal(conn, now);
+
             conn.setAutoCommit(false);
             try {
-                LocalDateTime now = LocalDateTime.now();
-                expireStaleHoldsInternal(conn, now);
-
                 SeatHoldDto hold = loadHold(conn, holdToken);
-                if (!"ACTIVE".equals(hold.status())) {
+                if (!"ACTIVE".equals(hold.status()) || !hold.expiresAt().isAfter(now)) {
                     throw new IllegalStateException("HOLD_NOT_ACTIVE: Hold " + holdToken + " has status " + hold.status());
+                }
+
+                // Fetch show details and verify every held seat is still available BEFORE payment or loyalty redemption.
+                String movieName;
+                LocalDateTime showDateTime;
+                try (PreparedStatement ps = conn.prepareStatement("SELECT movie_name, show_datetime FROM shows WHERE id = ?")) {
+                    ps.setInt(1, hold.showId());
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new IllegalArgumentException("SHOW_NOT_FOUND: Show " + hold.showId() + " does not exist.");
+                        }
+                        movieName = rs.getString("movie_name");
+                        showDateTime = rs.getTimestamp("show_datetime").toLocalDateTime();
+                    }
+                }
+                for (String seatNo : hold.seatNumbers()) {
+                    try (PreparedStatement ps = conn.prepareStatement(
+                            "SELECT is_available FROM show_seats WHERE show_id = ? AND seat_no = ? FOR UPDATE")) {
+                        ps.setInt(1, hold.showId());
+                        ps.setString(2, seatNo);
+                        try (ResultSet rs = ps.executeQuery()) {
+                            if (!rs.next() || !rs.getBoolean("is_available")) {
+                                throw new IllegalStateException("SEAT_UNAVAILABLE: Seat " + seatNo
+                                        + " is no longer available for confirmation.");
+                            }
+                        }
+                    }
                 }
 
                 // Compute F&B combo bundle total (M4.5)
@@ -624,18 +678,6 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
 
                 BigDecimal discount = promoDiscount.add(loyaltyDiscount).setScale(2, RoundingMode.HALF_UP);
                 BigDecimal totalPaid = gross.subtract(discount).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
-
-                // Fetch show details
-                String movieName;
-                LocalDateTime showDateTime;
-                try (PreparedStatement ps = conn.prepareStatement("SELECT movie_name, show_datetime FROM shows WHERE id = ?")) {
-                    ps.setInt(1, hold.showId());
-                    try (ResultSet rs = ps.executeQuery()) {
-                        rs.next();
-                        movieName = rs.getString("movie_name");
-                        showDateTime = rs.getTimestamp("show_datetime").toLocalDateTime();
-                    }
-                }
 
                 // Mark ShowSeats booked and update is_food_attached flag (M4.5)
                 try (PreparedStatement ps = conn.prepareStatement(
@@ -814,7 +856,7 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                 cancelledShowId = showId;
                 releasedSeatCount = seats.size();
                 receipt = new CancelReceipt(bookingReference, "CANCELLED", hours, tierLabel,
-                        refundPct, totalPaid, refundAmount, refundRef, seats, true);
+                        refundPct, cinemaInitiated, totalPaid, refundAmount, refundRef, seats, true);
             } catch (Exception ex) {
                 conn.rollback();
                 if (ex instanceof RuntimeException re) throw re;

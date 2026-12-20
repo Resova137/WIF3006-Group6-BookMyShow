@@ -157,12 +157,41 @@ class Module4CrossModuleIntegrationTest {
         assertThat(nullFallbackHold.getSeatSubtotal()).isEqualByComparingTo("18.00");
         bookingService.releaseSeatHold(nullFallbackHold.getHoldToken());
 
-        // 4. Link 2 exception fallback: M2 throws RuntimeException -> falls back to base price RM 18.00
+        // 4. Link 2 exception fallback: @Transactional M2 throws RuntimeException -> falls back to base price RM 18.00
+        //    without triggering UnexpectedRollbackException!
         stubM2.setThrowOnDynamicPrice(true);
         SeatHoldResponse exFallbackHold = bookingService.createSeatHold(
                 SeatHoldRequest.builder().userId(1).showId(1).seatNumbers(List.of("1D")).build());
         assertThat(exFallbackHold.getSeatSubtotal()).isEqualByComparingTo("18.00");
         bookingService.releaseSeatHold(exFallbackHold.getHoldToken());
+
+        // 5. Link 2 re-entrant read: M2 dynamic pricing reads M4 listShows() after an expired hold exists -> zero lock timeout!
+        stubM2.reset();
+        SeatHoldResponse staleHold = bookingService.createSeatHold(
+                SeatHoldRequest.builder().userId(2).showId(1).seatNumbers(List.of("1E")).ttlSecondsOverride(1L).build());
+        Thread.sleep(1150);
+        stubM2.setReadShowsOnDynamicPrice(true);
+        stubM2.setDynamicPrice(1, "1D", new BigDecimal("31.00"));
+        SeatHoldResponse reentrantHold = bookingService.createSeatHold(
+                SeatHoldRequest.builder().userId(1).showId(1).seatNumbers(List.of("1D")).build());
+        assertThat(reentrantHold.getSeatSubtotal()).isEqualByComparingTo("31.00");
+        assertThat(bookingService.getSeatHold(staleHold.getHoldToken()).getStatus()).isEqualTo(HoldStatus.EXPIRED);
+        bookingService.releaseSeatHold(reentrantHold.getHoldToken());
+
+        // 6. Link 1 edge cases: empty map {} rejects with default reason; explicit null map degrades open (age not checked)
+        stubM1.setEligibility(Map.of());
+        mockMvc.perform(post("/api/v1/module4/holds")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                SeatHoldRequest.builder().userId(1).showId(1).seatNumbers(List.of("1D")).build())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("AGE_NOT_ELIGIBLE"));
+
+        stubM1.setEligibility(null);
+        SeatHoldResponse nullAgeHold = bookingService.createSeatHold(
+                SeatHoldRequest.builder().userId(1).showId(1).seatNumbers(List.of("1D")).build());
+        assertThat(nullAgeHold.getStatus()).isEqualTo(HoldStatus.ACTIVE);
+        bookingService.releaseSeatHold(nullAgeHold.getHoldToken());
     }
 
     @Test
@@ -211,6 +240,18 @@ class Module4CrossModuleIntegrationTest {
                 .paymentDetails("VISA-4242")
                 .pointsToRedeem(99999)
                 .build();
+        mockMvc.perform(post("/api/v1/module4/checkout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(insufficientPts)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("LOYALTY_REDEMPTION_FAILED"));
+        assertThat(stubM5.getRedeemCalls()).isEqualTo(1);
+        assertThat(stubM5.getAccrueCalls()).isEqualTo(0);
+        assertThat(bookingService.getSeatHold(hold.getHoldToken()).getStatus()).isEqualTo(HoldStatus.ACTIVE);
+
+        // 3b. M5 throws a custom RuntimeException (not IllegalArgumentException/IllegalStateException) -> still HTTP 400 LOYALTY_REDEMPTION_FAILED!
+        stubM5.reset();
+        stubM5.setThrowCustomRuntimeOnRedeem(true);
         mockMvc.perform(post("/api/v1/module4/checkout")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(insufficientPts)))
@@ -394,6 +435,17 @@ class Module4CrossModuleIntegrationTest {
         assertThat(stubM3.getNotifyCalls()).isEqualTo(1);
         BookingOrder cancelled = bookingOrderRepository.findByBookingReference(booking.getBookingReference()).orElseThrow();
         assertThat(cancelled.getStatus()).isEqualTo(BookingStatus.CANCELLED);
+
+        // Also verify nested outer TX invoking createSeatHold survives a throwing @Transactional M2.calculateDynamicPrice!
+        stubM2.reset();
+        stubM2.setThrowOnDynamicPrice(true);
+        SeatHoldResponse nestedDynamicFallbackHold = outerTx.execute(status ->
+                bookingService.createSeatHold(SeatHoldRequest.builder()
+                        .userId(1).showId(1).seatNumbers(List.of("2F")).build()));
+        assertThat(nestedDynamicFallbackHold).isNotNull();
+        assertThat(nestedDynamicFallbackHold.getSeatSubtotal()).isEqualByComparingTo("28.00");
+        assertThat(bookingService.getSeatHold(nestedDynamicFallbackHold.getHoldToken()).getStatus()).isEqualTo(HoldStatus.ACTIVE);
+        bookingService.releaseSeatHold(nestedDynamicFallbackHold.getHoldToken());
     }
 
     @TestConfiguration
@@ -405,8 +457,9 @@ class Module4CrossModuleIntegrationTest {
         }
 
         @Bean
-        StubHallOperationsService stubHallOperationsService(BookingOrderRepository bookingOrderRepository) {
-            return new StubHallOperationsService(bookingOrderRepository);
+        StubHallOperationsService stubHallOperationsService(BookingOrderRepository bookingOrderRepository,
+                                                            BookingLifecycleService bookingService) {
+            return new StubHallOperationsService(bookingOrderRepository, bookingService);
         }
 
         @Bean
@@ -476,18 +529,22 @@ class Module4CrossModuleIntegrationTest {
 
     static class StubHallOperationsService implements HallOperationsService {
         private final BookingOrderRepository bookingOrderRepository;
+        private final BookingLifecycleService bookingService;
         private final Set<String> blockedKeys = ConcurrentHashMap.newKeySet();
         private final Map<String, Optional<BigDecimal>> dynamicPrices = new ConcurrentHashMap<>();
         private final AtomicBoolean throwOnDynamicPrice = new AtomicBoolean(false);
+        private final AtomicBoolean readShowsOnDynamicPrice = new AtomicBoolean(false);
 
-        StubHallOperationsService(BookingOrderRepository bookingOrderRepository) {
+        StubHallOperationsService(BookingOrderRepository bookingOrderRepository, BookingLifecycleService bookingService) {
             this.bookingOrderRepository = bookingOrderRepository;
+            this.bookingService = bookingService;
         }
 
         void reset() {
             blockedKeys.clear();
             dynamicPrices.clear();
             throwOnDynamicPrice.set(false);
+            readShowsOnDynamicPrice.set(false);
         }
 
         void blockSeat(int showId, String seatNo) {
@@ -500,6 +557,10 @@ class Module4CrossModuleIntegrationTest {
 
         void setThrowOnDynamicPrice(boolean shouldThrow) {
             throwOnDynamicPrice.set(shouldThrow);
+        }
+
+        void setReadShowsOnDynamicPrice(boolean shouldRead) {
+            readShowsOnDynamicPrice.set(shouldRead);
         }
 
         @Override
@@ -522,9 +583,13 @@ class Module4CrossModuleIntegrationTest {
         }
 
         @Override
+        @Transactional
         public BigDecimal calculateDynamicPrice(int showId, String seatNo, LocalDateTime bookingTime) {
+            if (readShowsOnDynamicPrice.get()) {
+                bookingService.listShows();
+            }
             if (throwOnDynamicPrice.get()) {
-                throw new RuntimeException("Simulated dynamic pricing engine error");
+                throw new RuntimeException("Simulated @Transactional dynamic pricing engine error");
             }
             Optional<BigDecimal> configured = dynamicPrices.get(showId + ":" + seatNo);
             return configured != null ? configured.orElse(null) : null;
@@ -636,6 +701,7 @@ class Module4CrossModuleIntegrationTest {
         private final AtomicReference<BigDecimal> redeemDiscount = new AtomicReference<>(BigDecimal.ZERO);
         private final AtomicReference<BigDecimal> lastAccruedAmount = new AtomicReference<>(BigDecimal.ZERO);
         private final AtomicBoolean throwOnRedeem = new AtomicBoolean(false);
+        private final AtomicBoolean throwCustomRuntimeOnRedeem = new AtomicBoolean(false);
         private final AtomicBoolean throwOnAccrue = new AtomicBoolean(false);
         private final AtomicBoolean orderVisibleDuringAccrual = new AtomicBoolean(false);
         private final List<String> auditLog = new CopyOnWriteArrayList<>();
@@ -651,6 +717,7 @@ class Module4CrossModuleIntegrationTest {
             redeemDiscount.set(BigDecimal.ZERO);
             lastAccruedAmount.set(BigDecimal.ZERO);
             throwOnRedeem.set(false);
+            throwCustomRuntimeOnRedeem.set(false);
             throwOnAccrue.set(false);
             orderVisibleDuringAccrual.set(false);
             auditLog.clear();
@@ -662,6 +729,10 @@ class Module4CrossModuleIntegrationTest {
 
         void setThrowOnRedeem(boolean shouldThrow) {
             throwOnRedeem.set(shouldThrow);
+        }
+
+        void setThrowCustomRuntimeOnRedeem(boolean shouldThrow) {
+            throwCustomRuntimeOnRedeem.set(shouldThrow);
         }
 
         void setThrowOnAccrue(boolean shouldThrow) {
@@ -722,7 +793,16 @@ class Module4CrossModuleIntegrationTest {
             if (throwOnRedeem.get()) {
                 throw new IllegalArgumentException("Insufficient loyalty points balance");
             }
+            if (throwCustomRuntimeOnRedeem.get()) {
+                throw new CustomLoyaltyPointsException("Custom M5 insufficient points error");
+            }
             return redeemDiscount.get();
+        }
+
+        static class CustomLoyaltyPointsException extends RuntimeException {
+            CustomLoyaltyPointsException(String message) {
+                super(message);
+            }
         }
 
         @Override

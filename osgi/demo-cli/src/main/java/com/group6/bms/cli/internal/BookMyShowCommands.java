@@ -114,6 +114,10 @@ public class BookMyShowCommands {
     }
 
     public void checkout(String holdToken, String method, String paymentDetails, String promoCode, String comboCode) {
+        checkout(holdToken, method, paymentDetails, promoCode, comboCode, 0);
+    }
+
+    public void checkout(String holdToken, String method, String paymentDetails, String promoCode, String comboCode, int pointsToRedeem) {
         BookingLifecycleService svc = requireService();
         if (svc == null) return;
         try {
@@ -121,10 +125,11 @@ public class BookMyShowCommands {
                     ? Map.of()
                     : Map.of(comboCode.trim(), 1);
             String promo = ("NONE".equalsIgnoreCase(promoCode)) ? null : promoCode;
-            CheckoutReceipt r = svc.checkout(holdToken, method, paymentDetails, promo, combos);
-            System.out.printf("[M4.3/M4.5 CHECKOUT] Ref=%s | Seats=%s | Combo=%s (foodAttached=%s) | Promo=%s (-RM %s) | Paid=RM %s via %s (%s)%n",
+            CheckoutReceipt r = svc.checkout(holdToken, method, paymentDetails, promo, combos, pointsToRedeem);
+            System.out.printf("[M4.3/M4.5 CHECKOUT] Ref=%s | Seats=%s | Combo=%s (foodAttached=%s) | Promo=%s | Points=%d (-RM %s) | TotalDiscount=-RM %s | Paid=RM %s via %s (%s)%n",
                     r.bookingReference(), r.seatNumbers(), r.comboSummary(), r.foodAttached(),
-                    r.promoCode(), r.discountAmount(), r.totalPaid(), r.paymentMethod(), r.paymentReference());
+                    r.promoCode(), r.pointsRedeemed(), r.loyaltyDiscountAmount(), r.discountAmount(),
+                    r.totalPaid(), r.paymentMethod(), r.paymentReference());
             System.out.println("  QR Payload: " + r.qrPayload());
             System.out.println("  Notice: " + r.sandboxNotice());
         } catch (Exception ex) {
@@ -133,12 +138,16 @@ public class BookMyShowCommands {
     }
 
     public void cancel(String bookingRef) {
+        cancel(bookingRef, false);
+    }
+
+    public void cancel(String bookingRef, boolean cinemaInitiated) {
         BookingLifecycleService svc = requireService();
         if (svc == null) return;
         try {
-            CancelReceipt r = svc.cancelBooking(bookingRef, "Cancelled via OSGi Gogo CLI");
-            System.out.printf("[M4.4 CANCEL] Ref=%s | Tier=%s | Basis=RM %s | Refund=RM %s (%s) | Released=%s (foodFlagReset=%s)%n",
-                    r.bookingReference(), r.refundTierLabel(), r.totalPaidBasis(), r.refundAmount(),
+            CancelReceipt r = svc.cancelBooking(bookingRef, "Cancelled via OSGi Gogo CLI", cinemaInitiated);
+            System.out.printf("[M4.4 CANCEL] Ref=%s | CinemaInitiated=%s | Tier=%s | Basis=RM %s | Refund=RM %s (%s) | Released=%s (foodFlagReset=%s)%n",
+                    r.bookingReference(), r.cinemaInitiated(), r.refundTierLabel(), r.totalPaidBasis(), r.refundAmount(),
                     r.refundReference(), r.releasedSeats(), r.foodFlagReset());
         } catch (Exception ex) {
             System.out.println("[M4.4 CANCEL ERROR] " + ex.getMessage());

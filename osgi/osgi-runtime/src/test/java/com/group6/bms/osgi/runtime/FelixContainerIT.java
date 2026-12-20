@@ -161,7 +161,7 @@ class FelixContainerIT {
             assertTrue(imports.contains("com.group6.bms.api.module3"), "Must import Module 3 contract for optional binding");
             assertTrue(imports.contains("com.group6.bms.api.module5"), "Must import Module 5 contract for optional binding");
 
-            // Verify generated DS component XML declares OPTIONAL + DYNAMIC + GREEDY references to M1/M2/M3/M5
+            // Verify EVERY generated DS <reference> element individually declares OPTIONAL (0..1) + DYNAMIC + GREEDY
             JarEntry dsEntry = jf.getJarEntry("OSGI-INF/com.group6.bms.module4.internal.BookingLifecycleServiceImpl.xml");
             assertNotNull(dsEntry, "DS component XML must exist in module4-booking JAR");
             String dsXml = new String(jf.getInputStream(dsEntry).readAllBytes(), StandardCharsets.UTF_8);
@@ -170,11 +170,14 @@ class FelixContainerIT {
                     "com.group6.bms.api.module2.HallOperationsService",
                     "com.group6.bms.api.module3.NotificationAnalyticsService",
                     "com.group6.bms.api.module5.AuthLoyaltyService")) {
-                assertTrue(dsXml.contains(iface), "DS XML must declare optional reference to " + iface);
+                String refLine = Arrays.stream(dsXml.split("\\R"))
+                        .filter(line -> line.contains("<reference") && line.contains("interface=\"" + iface + "\""))
+                        .findFirst()
+                        .orElseThrow(() -> new AssertionError("DS XML missing <reference> element for " + iface));
+                assertTrue(refLine.contains("cardinality=\"0..1\""), iface + " must be OPTIONAL (0..1): " + refLine);
+                assertTrue(refLine.contains("policy=\"dynamic\""), iface + " must be DYNAMIC: " + refLine);
+                assertTrue(refLine.contains("policy-option=\"greedy\""), iface + " must be GREEDY: " + refLine);
             }
-            assertTrue(dsXml.contains("cardinality=\"0..1\""), "Peer module references must be OPTIONAL (0..1)");
-            assertTrue(dsXml.contains("policy=\"dynamic\""), "Peer module references must be DYNAMIC");
-            assertTrue(dsXml.contains("policy-option=\"greedy\""), "Peer module references must be GREEDY");
         }
 
         // 3. Prove real runtime per-bundle classloader isolation: demo-cli CANNOT load module4's private implementation class!
@@ -447,10 +450,25 @@ class FelixContainerIT {
         // Gap 4: Show #3 (+1h, normally 0% customer refund) grants 100% full refund when cinemaInitiated=true
         CancelReceipt cancel = svc.cancelBooking(receipt.bookingReference(), "Cinema cancelled screening", true);
         assertEquals("CANCELLED", cancel.status());
+        assertTrue(cancel.cinemaInitiated(), "CancelReceipt.cinemaInitiated must be true for cinema-initiated cancellations");
         assertEquals(100, cancel.refundPercent());
         assertEquals(0, new BigDecimal("18.00").compareTo(cancel.refundAmount()));
         assertTrue(cancel.refundTierLabel().contains("100%"));
         assertTrue(cancel.foodFlagReset());
+
+        // Verify backwards-compatible 10-arg CancelReceipt constructor defaults cinemaInitiated=false
+        CancelReceipt legacyReceipt = new CancelReceipt(
+                "BMS-LEGACY", "CANCELLED", 48L, ">=24h", 80,
+                new BigDecimal("18.00"), new BigDecimal("14.40"), "REFUND-1", List.of("1B"), true);
+        assertFalse(legacyReceipt.cinemaInitiated());
+
+        // Verify demo-cli exposes both legacy (5-arg/1-arg) and extended (6-arg/2-arg) Gogo commands
+        Object cliService = awaitServiceByFilter("(osgi.command.scope=bms)", 5000);
+        assertNotNull(cliService);
+        assertNotNull(cliService.getClass().getMethod("checkout", String.class, String.class, String.class, String.class, String.class));
+        assertNotNull(cliService.getClass().getMethod("checkout", String.class, String.class, String.class, String.class, String.class, int.class));
+        assertNotNull(cliService.getClass().getMethod("cancel", String.class));
+        assertNotNull(cliService.getClass().getMethod("cancel", String.class, boolean.class));
 
         ShowInfo show3 = svc.listShows().stream().filter(s -> s.showId() == 3).findFirst().orElseThrow();
         SeatInfo seat1B = show3.seats().stream().filter(s -> s.seatNo().equals("1B")).findFirst().orElseThrow();
@@ -466,6 +484,7 @@ class FelixContainerIT {
         AtomicInteger m1LastMovieId = new AtomicInteger(-1);
         Set<String> m2BlockedSeats = ConcurrentHashMap.newKeySet();
         Map<String, BigDecimal> m2DynamicPrices = new ConcurrentHashMap<>();
+        AtomicBoolean m2ReadShowsOnDynamicPrice = new AtomicBoolean(false);
         AtomicInteger m3NotifyCalls = new AtomicInteger(0);
         AtomicBoolean m3SawCancelledInDb = new AtomicBoolean(false);
         AtomicBoolean m3ThrowOnNotify = new AtomicBoolean(false);
@@ -496,6 +515,10 @@ class FelixContainerIT {
                 return m2BlockedSeats.contains(showId + ":" + seatNo);
             }
             @Override public BigDecimal calculateDynamicPrice(int showId, String seatNo, LocalDateTime bookingTime) {
+                if (m2ReadShowsOnDynamicPrice.get()) {
+                    // Simulates M2 occupancy-driven dynamic pricing reading M4's shows!
+                    svc.listShows();
+                }
                 return m2DynamicPrices.get(showId + ":" + seatNo);
             }
             @Override public List<String> detectAffectedBookings(int showId) {
@@ -579,10 +602,17 @@ class FelixContainerIT {
             assertTrue(blockedEx.getMessage().contains("SEAT_BLOCKED"));
             assertTrue(blockedEx.getMessage().contains("1A"));
 
-            // 3. Link 2: Dynamic pricing overrides Classic seat 1B from RM 18 -> RM 32.50
+            // 3. Link 2: Dynamic pricing overrides Classic seat 1B from RM 18 -> RM 32.50, EVEN when an expired hold
+            //    exists and M2 reads svc.listShows() inside calculateDynamicPrice (must NOT deadlock/timeout on H2!).
+            SeatHoldDto staleHold = svc.createSeatHold(2, 1, List.of("1E"), 1L);
+            Thread.sleep(1150);
+            m2ReadShowsOnDynamicPrice.set(true);
             m2DynamicPrices.put("1:1B", new BigDecimal("32.50"));
             SeatHoldDto dynHold = svc.createSeatHold(1, 1, List.of("1B"), 120L);
-            assertEquals(0, new BigDecimal("32.50").compareTo(dynHold.seatSubtotal()));
+            assertEquals(0, new BigDecimal("32.50").compareTo(dynHold.seatSubtotal()),
+                    "M2 dynamic price must succeed even when M2 calls svc.listShows() after a stale hold expires");
+            assertEquals("EXPIRED", svc.getSeatHold(staleHold.holdToken()).status());
+            m2ReadShowsOnDynamicPrice.set(false);
 
             // 4. Rule 3: Declined payment (0000 and DECLINE) with pointsToRedeem=200 must NEVER deduct points
             IllegalStateException decline0 = assertThrows(IllegalStateException.class,
@@ -624,11 +654,33 @@ class FelixContainerIT {
             m3ThrowOnNotify.set(true);
             CancelReceipt cancel = svc.cancelBooking(receipt.bookingReference(), "Customer cancel", false);
             assertEquals("CANCELLED", cancel.status());
+            assertFalse(cancel.cinemaInitiated(), "Customer cancellation must set cinemaInitiated=false");
             assertEquals(1, m3NotifyCalls.get());
             assertTrue(m3SawCancelledInDb.get(), "M3 notifyWaitlistOnSeatRelease must run strictly AFTER DB commit");
             ShowInfo show1After = svc.listShows().stream().filter(s -> s.showId() == 1).findFirst().orElseThrow();
             SeatInfo seat1BAfter = show1After.seats().stream().filter(s -> s.seatNo().equals("1B")).findFirst().orElseThrow();
             assertTrue(seat1BAfter.available(), "Seat 1B must remain released in H2 despite M3 exception");
+
+            // 6b. Gap 4 with M3 bound: cinema-initiated cancellation grants 100% refund and skips M3 waitlist alert
+            m3ThrowOnNotify.set(false);
+            m3NotifyCalls.set(0);
+            SeatHoldDto show3Hold = svc.createSeatHold(1, 3, List.of("1C"), 60L);
+            CheckoutReceipt show3Receipt = svc.checkout(show3Hold.holdToken(), "CARD", "VISA-4242", null, Map.of(), 0);
+            CancelReceipt show3CinemaCancel = svc.cancelBooking(show3Receipt.bookingReference(), "Hall power outage", true);
+            assertTrue(show3CinemaCancel.cinemaInitiated());
+            assertEquals(100, show3CinemaCancel.refundPercent());
+            assertEquals(0, m3NotifyCalls.get(), "Cinema-initiated show cancellation must skip M3 waitlist alerts");
+
+            // 6c. Link 1 edge cases in OSGi: empty map {} denies with default reason; null map degrades open
+            m1Eligibility.set(Map.of());
+            IllegalArgumentException emptyAgeEx = assertThrows(IllegalArgumentException.class,
+                    () -> svc.createSeatHold(1, 1, List.of("1C"), 60L));
+            assertTrue(emptyAgeEx.getMessage().contains("AGE_NOT_ELIGIBLE"));
+            m1Eligibility.set(null);
+            SeatHoldDto nullAgeHold = svc.createSeatHold(1, 1, List.of("1C"), 60L);
+            assertEquals("ACTIVE", nullAgeHold.status());
+            svc.releaseSeatHold(nullAgeHold.holdToken());
+            m1Eligibility.set(Map.of("eligible", true, "reason", "Eligible"));
         } finally {
             r1.unregister();
             r2.unregister();

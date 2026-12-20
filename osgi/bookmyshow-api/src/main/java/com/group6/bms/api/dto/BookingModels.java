@@ -107,11 +107,29 @@ public final class BookingModels {
             long hoursBeforeShow,
             String refundTierLabel,
             int refundPercent,
+            boolean cinemaInitiated,
             BigDecimal totalPaidBasis,
             BigDecimal refundAmount,
             String refundReference,
             List<String> releasedSeats,
-            boolean foodFlagReset) {}
+            boolean foodFlagReset) {
+
+        /** Backward-compatible 10-argument constructor (cinemaInitiated defaults to false). */
+        public CancelReceipt(
+                String bookingReference,
+                String status,
+                long hoursBeforeShow,
+                String refundTierLabel,
+                int refundPercent,
+                BigDecimal totalPaidBasis,
+                BigDecimal refundAmount,
+                String refundReference,
+                List<String> releasedSeats,
+                boolean foodFlagReset) {
+            this(bookingReference, status, hoursBeforeShow, refundTierLabel, refundPercent, false,
+                    totalPaidBasis, refundAmount, refundReference, releasedSeats, foodFlagReset);
+        }
+    }
 
     public record PolicySnapshot(
             long holdTtlSeconds,
