@@ -51,6 +51,7 @@
                         <Private-Package>com.group6.bms.cli.internal.*</Private-Package>
                         <Import-Package>
                             com.group6.bms.api.dto;version="[1.0,2)",
+                            com.group6.bms.api.module1;version="[1.0,2)",
                             com.group6.bms.api.module4;version="[1.0,2)",
                             org.osgi.service.cm;version="[1.6,2)",
                             *

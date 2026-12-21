@@ -1,13 +1,16 @@
 package com.group6.bms.cli.internal;
 
 import com.group6.bms.api.dto.BookingModels.*;
+import com.group6.bms.api.module1.MovieDiscoveryService;
 import com.group6.bms.api.module4.BookingLifecycleService;
+import org.osgi.framework.ServiceReference;
 import org.osgi.service.cm.Configuration;
 import org.osgi.service.cm.ConfigurationAdmin;
 import org.osgi.service.component.annotations.*;
 
 import java.math.BigDecimal;
 import java.util.*;
+import java.util.function.Consumer;
 
 /**
  * Dynamic OSGi service consumer exposing Apache Felix Gogo shell commands under scope "bms".
@@ -27,12 +30,15 @@ import java.util.*;
                 "osgi.command.function=checkout",
                 "osgi.command.function=cancel",
                 "osgi.command.function=demo",
-                "osgi.command.function=reconfig"
+                "osgi.command.function=reconfig",
+                "osgi.command.function=age",
+                "osgi.command.function=clock"
         }
 )
 public class BookMyShowCommands {
 
     private static final String MODULE4_PID = "com.group6.bms.module4.booking";
+    private static final String MODULE1_PID = "com.group6.bms.module1.discovery";
 
     @Reference(
             cardinality = ReferenceCardinality.OPTIONAL,
@@ -40,6 +46,21 @@ public class BookMyShowCommands {
             policyOption = ReferencePolicyOption.GREEDY
     )
     private volatile BookingLifecycleService bookingService;
+
+    @Reference(
+            cardinality = ReferenceCardinality.OPTIONAL,
+            policy = ReferencePolicy.DYNAMIC,
+            policyOption = ReferencePolicyOption.GREEDY
+    )
+    private volatile MovieDiscoveryService movieDiscovery;
+
+    /** Same service as above; bms:clock reads its properties to see when a new clock setting has been applied. */
+    @Reference(
+            cardinality = ReferenceCardinality.OPTIONAL,
+            policy = ReferencePolicy.DYNAMIC,
+            policyOption = ReferencePolicyOption.GREEDY
+    )
+    private volatile ServiceReference<MovieDiscoveryService> movieDiscoveryRef;
 
     @Reference(
             cardinality = ReferenceCardinality.OPTIONAL,
@@ -219,6 +240,64 @@ public class BookMyShowCommands {
                 cancel.releasedSeats(), cancel.foodFlagReset());
         System.out.println("=== OSGi Module 4 Demo Complete ===");
     }
+
+    // ---------------------------------------------------------------- Module 1
+
+    /** M1.5 */
+    public void age(int userId, int movieId) {
+        module1("M1.5 AGE CHECK", svc -> {
+            Map<String, Object> r = svc.checkAgeEligibility(userId, movieId);
+            System.out.printf("[M1.5 AGE CHECK] %s (%s) | Movie rated %s | %s%n",
+                    r.get("decision"), r.get("reasonCode"), r.get("ageRating"), r.get("reason"));
+        });
+    }
+
+    /** Demo only: sets how many hours Module 1's clock runs ahead of real time (0 = real time). */
+    public void clock(long hoursAhead) {
+        ConfigurationAdmin ca = this.configAdmin;
+        if (ca == null) {
+            System.out.println("[CONFIG ERROR] OSGi ConfigurationAdmin service is unavailable.");
+            return;
+        }
+        try {
+            Dictionary<String, Object> props = new Hashtable<>();
+            props.put("clockOffsetHours", hoursAhead);
+            ca.getConfiguration(MODULE1_PID, "?").update(props);
+            // ConfigAdmin applies the change in the background, so wait for it.
+            long deadline = System.currentTimeMillis() + 3000;
+            while (!clockIsSetTo(hoursAhead)) {
+                if (System.currentTimeMillis() > deadline) {
+                    System.out.println("[CONFIG ERROR] Saved, but Module 1 has not applied it. Is its bundle running?");
+                    return;
+                }
+                Thread.sleep(30);
+            }
+            System.out.printf("[M1 CLOCK] Module 1 now runs %d hour(s) ahead of real time. Module 4 is not affected.%n", hoursAhead);
+        } catch (Exception ex) {
+            System.out.println("[CONFIG ERROR] " + ex.getMessage());
+        }
+    }
+
+    private boolean clockIsSetTo(long hoursAhead) {
+        ServiceReference<MovieDiscoveryService> ref = this.movieDiscoveryRef;
+        return ref != null && Long.valueOf(hoursAhead).equals(ref.getProperty("clockOffsetHours"));
+    }
+
+    /** Runs a Module 1 command and prints a clear message if the bundle is stopped or the request is rejected. */
+    private void module1(String label, Consumer<MovieDiscoveryService> command) {
+        MovieDiscoveryService svc = this.movieDiscovery;
+        if (svc == null) {
+            System.out.println("[DEGRADED] Module 1 MovieDiscoveryService is currently UNAVAILABLE (bundle stopped).");
+            return;
+        }
+        try {
+            command.accept(svc);
+        } catch (RuntimeException ex) {
+            System.out.println("[" + label + " REJECTED] " + ex.getMessage());
+        }
+    }
+
+    // ---------------------------------------------------------------- Module 4
 
     private BookingLifecycleService requireService() {
         BookingLifecycleService svc = this.bookingService;

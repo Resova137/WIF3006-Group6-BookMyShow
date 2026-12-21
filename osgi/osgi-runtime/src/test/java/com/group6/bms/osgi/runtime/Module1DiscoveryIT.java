@@ -1,0 +1,170 @@
+package com.group6.bms.osgi.runtime;
+
+import com.group6.bms.api.dto.BookingModels.SeatHoldDto;
+import com.group6.bms.api.module1.MovieDiscoveryService;
+import com.group6.bms.api.module4.BookingLifecycleService;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.api.io.TempDir;
+import org.osgi.framework.Bundle;
+import org.osgi.framework.BundleContext;
+import org.osgi.framework.Constants;
+import org.osgi.framework.ServiceReference;
+import org.osgi.framework.launch.Framework;
+import org.osgi.framework.launch.FrameworkFactory;
+
+import javax.sql.DataSource;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.ServiceLoader;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Module 1 (Abdul Hafiz, 22001157) inside a real Felix container, with the real Module 4 bundle.
+ * Modules 3 and 5 are not built yet, so tests that need them register a stand-in service.
+ * Every test starts a new container, so no data is shared.
+ */
+class Module1DiscoveryIT {
+
+    private static final int CUSTOMER = 1;
+    private static final int CHILD = 3;
+    private static final int DUNE = 1;
+    private static final int INTERSTELLAR = 2;
+    private static final int ORBIT_OF_ASH = 4;
+    private static final int THE_QUIET_HOUSE = 5;
+    private static final int PAPER_KITES = 7;
+    private static final int INTERSTELLAR_SHOW = 3;
+
+    @TempDir
+    private Path storageDir;
+    private Framework framework;
+    private BundleContext ctx;
+    private MovieDiscoveryService module1;
+
+    @BeforeEach
+    void startFelix() throws Exception {
+        framework = ServiceLoader.load(FrameworkFactory.class).findFirst().orElseThrow().newFramework(Map.of(
+                Constants.FRAMEWORK_STORAGE, storageDir.toString(),
+                // Share the API with the bundles so the tests can call the services directly.
+                Constants.FRAMEWORK_SYSTEMPACKAGES_EXTRA,
+                "com.group6.bms.api.dto;version=\"1.0.0\",com.group6.bms.api.module1;version=\"1.0.0\","
+                        + "com.group6.bms.api.module2;version=\"1.0.0\",com.group6.bms.api.module3;version=\"1.0.0\","
+                        + "com.group6.bms.api.module4;version=\"1.0.0\",com.group6.bms.api.module5;version=\"1.0.0\","
+                        + "org.osgi.service.cm;version=\"1.6.1\"",
+                "gosh.args", "--nointeractive"));
+        framework.start();
+        ctx = framework.getBundleContext();
+        List<Bundle> bundles = new ArrayList<>();
+        try (var jars = Files.list(Path.of(System.getProperty("felix.bundle.dir", "target/felix-dist/bundle")))) {
+            for (Path jar : jars.sorted().toList()) {
+                bundles.add(ctx.installBundle(jar.toUri().toString()));
+            }
+        }
+        for (Bundle bundle : bundles) {
+            bundle.start();
+        }
+        module1 = service(MovieDiscoveryService.class);
+    }
+
+    @AfterEach
+    void stopFelix() throws Exception {
+        framework.stop();
+        framework.waitForStop(10_000);
+    }
+
+    @Test
+    void implementationIsHiddenFromOtherBundles() {
+        assertNull(bundle("module1-discovery").getHeaders().get(Constants.EXPORT_PACKAGE));
+        assertThrows(ClassNotFoundException.class, () -> bundle("demo-cli")
+                .loadClass("com.group6.bms.module1.internal.MovieDiscoveryServiceImpl"));
+    }
+
+    // M1.5
+
+    @Test
+    void tcM113_ageTable() throws Exception {
+        int unrated = 100;
+        sql("INSERT INTO movies SELECT ?, 'Unrated', genre, language, 0, 90, NULL, release_date, showing_until FROM movies WHERE id = 1", unrated);
+        String allowed = "ALLOWED";
+        String guardian = "GUARDIAN_REQUIRED";
+        String blocked = "BLOCKED";
+        assertAge(11, allowed, guardian, blocked, blocked);
+        assertAge(12, allowed, allowed, blocked, blocked);
+        assertAge(15, allowed, allowed, blocked, blocked);
+        assertAge(16, allowed, allowed, allowed, blocked);
+        assertAge(17, allowed, allowed, allowed, blocked);
+        assertAge(18, allowed, allowed, allowed, allowed);
+        assertAge(null, allowed, guardian, blocked, blocked);
+        assertAge(-1, allowed, guardian, blocked, blocked);
+        assertAge(121, allowed, guardian, blocked, blocked);
+    }
+
+    @Test
+    void module4AsksTheRealModule1BeforeHoldingSeats() throws Exception {
+        assertError("USER_NOT_FOUND", () -> module1.checkAgeEligibility(999, DUNE));
+        assertError("MOVIE_NOT_FOUND", () -> module1.checkAgeEligibility(CUSTOMER, 999));
+
+        BookingLifecycleService module4 = service(BookingLifecycleService.class);
+        sql("UPDATE movies SET age_rating = 'AGE_18' WHERE id = ?", INTERSTELLAR);
+        assertError("AGE_NOT_ELIGIBLE", () -> module4.createSeatHold(CHILD, INTERSTELLAR_SHOW, List.of("1A"), 60L));
+        assertEquals("ACTIVE", module4.createSeatHold(CHILD, 1, List.of("1A"), 60L).status(), "Dune is still P12");
+    }
+
+    // Helpers
+
+    /** Checks one row of the age table: a customer of this age against U, P12, 16, 18 and unrated movies. */
+    private void assertAge(Integer age, String u, String p12, String sixteen, String eighteen) throws Exception {
+        sql("MERGE INTO customers KEY (id) VALUES (50, ?)", age);
+        Map<Integer, String> expected = Map.of(PAPER_KITES, u, DUNE, p12, ORBIT_OF_ASH, sixteen,
+                THE_QUIET_HOUSE, eighteen, 100, eighteen);
+        expected.forEach((movieId, decision) -> {
+            Map<String, Object> result = module1.checkAgeEligibility(50, movieId);
+            assertEquals(decision, result.get("decision"), "Age " + age + ", movie " + movieId);
+            assertEquals(!"BLOCKED".equals(decision), result.get("eligible"));
+        });
+    }
+
+    private static void assertError(String errorCode, Executable call) {
+        RuntimeException ex = assertThrows(RuntimeException.class, call);
+        assertTrue(ex.getMessage().startsWith(errorCode + ": "), "Expected " + errorCode + " but got: " + ex.getMessage());
+    }
+
+    /** Changes Module 1's private database, using the H2 bundle's own driver class. */
+    private void sql(String statement, Object arg) throws Exception {
+        Object h2 = bundle("com.h2database").loadClass("org.h2.jdbcx.JdbcDataSource").getConstructor().newInstance();
+        h2.getClass().getMethod("setURL", String.class).invoke(h2, "jdbc:h2:mem:osgi_module1");
+        h2.getClass().getMethod("setUser", String.class).invoke(h2, "sa");
+        try (Connection conn = ((DataSource) h2).getConnection(); PreparedStatement ps = conn.prepareStatement(statement)) {
+            ps.setObject(1, arg);
+            assertEquals(1, ps.executeUpdate());
+        }
+    }
+
+    private Bundle bundle(String nameEnding) {
+        for (Bundle bundle : ctx.getBundles()) {
+            if (bundle.getSymbolicName().endsWith(nameEnding)) {
+                return bundle;
+            }
+        }
+        throw new AssertionError("Missing bundle " + nameEnding);
+    }
+
+    private <T> T service(Class<T> type) throws InterruptedException {
+        for (int attempt = 0; attempt < 100; attempt++) {
+            ServiceReference<T> ref = ctx.getServiceReference(type);
+            if (ref != null && ctx.getService(ref) != null) {
+                return ctx.getService(ref);
+            }
+            Thread.sleep(50);
+        }
+        throw new AssertionError("Service not available: " + type.getSimpleName());
+    }
+}
