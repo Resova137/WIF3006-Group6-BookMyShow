@@ -87,6 +87,38 @@ class Module1DiscoveryIT {
                 .loadClass("com.group6.bms.module1.internal.MovieDiscoveryServiceImpl"));
     }
 
+    // M1.1
+
+    @Test
+    void tcM101_searchRanksByMatchScore() {
+        List<Map<String, Object>> movies = module1.searchMovies("scifiction", "english", 8.0, "now_showing");
+        assertEquals(List.of("Interstellar IMAX", "Dune: Part Two", "Star Harbour", "Orbit of Ash", "Comet Riders"),
+                values(movies, "movieName"));
+        assertEquals(List.of(100.0, 100.0, 90.0, 70.0, 70.0), values(movies, "matchScore"));
+    }
+
+    @Test
+    void tcM102_searchRelaxesLeastImportantFiltersFirst() {
+        Map<String, Object> found = module1.searchAndRank("ROMANTIC", "TAMIL", 8.0, "COMING_SOON");
+        assertEquals(List.of("minRating", "releaseStatus", "language"), found.get("relaxedFilters"));
+        assertEquals(List.of("Paper Kites"), values(movies(found), "movieName"));
+    }
+
+    @Test
+    void tcM103_searchNoMatchNoFiltersAndInvalidFilter() {
+        Map<String, Object> none = module1.searchAndRank("ANIME", null, null, null);
+        assertEquals("NO_MATCH", none.get("result"));
+        assertEquals(List.of(), none.get("movies"));
+
+        List<Object> all = values(module1.searchMovies(null, null, null, null), "movieName");
+        assertEquals(11, all.size());
+        assertFalse(all.contains("Ocean Archive"), "Movies that have ended are left out");
+
+        assertError("INVALID_FILTER", () -> module1.searchMovies("WESTERN", null, null, null));
+        assertError("INVALID_FILTER", () -> module1.searchMovies(null, null, 11.0, null));
+        assertError("INVALID_FILTER", () -> module1.searchMovies(null, null, null, "SOON"));
+    }
+
     // M1.5
 
     @Test
@@ -135,6 +167,15 @@ class Module1DiscoveryIT {
     private static void assertError(String errorCode, Executable call) {
         RuntimeException ex = assertThrows(RuntimeException.class, call);
         assertTrue(ex.getMessage().startsWith(errorCode + ": "), "Expected " + errorCode + " but got: " + ex.getMessage());
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> movies(Map<String, Object> searchResult) {
+        return (List<Map<String, Object>>) searchResult.get("movies");
+    }
+
+    private static List<Object> values(List<Map<String, Object>> rows, String key) {
+        return rows.stream().map(row -> row.get(key)).toList();
     }
 
     /** Changes Module 1's private database, using the H2 bundle's own driver class. */

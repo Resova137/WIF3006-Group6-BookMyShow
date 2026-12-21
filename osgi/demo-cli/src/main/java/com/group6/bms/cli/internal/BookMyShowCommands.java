@@ -31,6 +31,7 @@ import java.util.function.Consumer;
                 "osgi.command.function=cancel",
                 "osgi.command.function=demo",
                 "osgi.command.function=reconfig",
+                "osgi.command.function=search",
                 "osgi.command.function=age",
                 "osgi.command.function=clock"
         }
@@ -242,6 +243,39 @@ public class BookMyShowCommands {
     }
 
     // ---------------------------------------------------------------- Module 1
+
+    /** M1.1, for example: bms:search scifiction english 8 now_showing. Use "any" to leave a filter out. */
+    public void search(String genre, String language, String minRating, String releaseStatus) {
+        module1("M1.1 SEARCH", svc -> {
+            Double rating;
+            try {
+                rating = filter(minRating) == null ? null : Double.valueOf(minRating.trim());
+            } catch (NumberFormatException ex) {
+                throw new IllegalArgumentException("INVALID_FILTER: minRating must be a number or 'any'.");
+            }
+            Map<String, Object> found = svc.searchAndRank(filter(genre), filter(language), rating, filter(releaseStatus));
+            System.out.printf("[M1.1 SEARCH] Result=%s | Relaxed filters=%s%n", found.get("result"), found.get("relaxedFilters"));
+            for (Object movie : (List<?>) found.get("movies")) {
+                Map<?, ?> m = (Map<?, ?>) movie;
+                System.out.println(movieLine(m) + (m.containsKey("matchScore")
+                        ? " | Match=" + m.get("matchScore") + " Missed=" + m.get("missedFilters") : ""));
+            }
+        });
+    }
+
+    /** M1.1 with no filters: every movie that has not ended, best rated first. */
+    public void search() {
+        search("any", "any", "any", "any");
+    }
+
+    private static String filter(String value) {
+        return value == null || value.isBlank() || "any".equalsIgnoreCase(value.trim()) ? null : value;
+    }
+
+    private static String movieLine(Map<?, ?> m) {
+        return String.format("  #%s %s | %s %s | Rating=%s | Age=%s | %s", m.get("movieId"), m.get("movieName"),
+                m.get("genre"), m.get("language"), m.get("rating"), m.get("ageRating"), m.get("releaseStatus"));
+    }
 
     /** M1.5 */
     public void age(int userId, int movieId) {

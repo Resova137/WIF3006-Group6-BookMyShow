@@ -3,11 +3,19 @@ package com.group6.bms.module1.internal;
 import com.group6.bms.api.module1.MovieDiscoveryService;
 import com.group6.bms.module1.internal.Module1Database.Customer;
 import com.group6.bms.module1.internal.Movie.AgeRating;
+import com.group6.bms.module1.internal.Movie.Genre;
+import com.group6.bms.module1.internal.Movie.Language;
+import com.group6.bms.module1.internal.Movie.ReleaseStatus;
 import org.osgi.service.component.annotations.*;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.function.Predicate;
 
 /**
  * Module 1 business rules (Abdul Hafiz, 22001157), the same as in Spring Boot.
@@ -20,6 +28,13 @@ import java.util.Map;
         immediate = true
 )
 public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
+
+    // M1.1 search
+    private static final int GENRE_WEIGHT = 40;
+    private static final int LANGUAGE_WEIGHT = 30;
+    private static final int STATUS_WEIGHT = 20;
+    private static final int RATING_WEIGHT = 10;
+    private static final double MIN_MATCH_SCORE = 70;
 
     private final Module1Clock clock = new Module1Clock();
     private Module1Database database;
@@ -44,9 +59,79 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
 
     // ---------------------------------------------------------------- M1.1 Search and rank movies
 
+    /** One search filter: its name, how important it is and how to test a movie against it. */
+    private record Filter(String name, int weight, Predicate<Movie> test) {
+    }
+
     @Override
+    @SuppressWarnings("unchecked")
     public List<Map<String, Object>> searchMovies(String genre, String language, Double minRating, String releaseStatus) {
-        throw new UnsupportedOperationException("M1.1 is not implemented yet.");
+        return (List<Map<String, Object>>) searchAndRank(genre, language, minRating, releaseStatus).get("movies");
+    }
+
+    @Override
+    public Map<String, Object> searchAndRank(String genre, String language, Double minRating, String releaseStatus) {
+        // Most important filter first, so the last one is always the next to relax.
+        List<Filter> filters = new ArrayList<>();
+        Genre wantedGenre = parse(Genre.class, "genre", genre);
+        if (wantedGenre != null) {
+            filters.add(new Filter("genre", GENRE_WEIGHT, m -> m.genre() == wantedGenre));
+        }
+        Language wantedLanguage = parse(Language.class, "language", language);
+        if (wantedLanguage != null) {
+            filters.add(new Filter("language", LANGUAGE_WEIGHT, m -> m.language() == wantedLanguage));
+        }
+        ReleaseStatus wantedStatus = parse(ReleaseStatus.class, "releaseStatus", releaseStatus);
+        if (wantedStatus != null) {
+            filters.add(new Filter("releaseStatus", STATUS_WEIGHT, m -> status(m) == wantedStatus));
+        }
+        if (minRating != null) {
+            if (!(minRating >= 0 && minRating <= 10)) {
+                throw new IllegalArgumentException("INVALID_FILTER: minRating must be between 0 and 10.");
+            }
+            filters.add(new Filter("minRating", RATING_WEIGHT, m -> m.rating() >= minRating));
+        }
+
+        List<Movie> movies = database.findMovies();
+        List<String> relaxed = new ArrayList<>();
+        List<Map<String, Object>> results;
+        if (filters.isEmpty()) {
+            results = movies.stream()
+                    .filter(m -> status(m) != ReleaseStatus.ENDED)
+                    .sorted(Comparator.comparingDouble(Movie::rating).reversed())
+                    .map(this::describe)
+                    .toList();
+        } else {
+            results = rank(movies, filters);
+            while (results.isEmpty() && filters.size() > 1) {
+                relaxed.add(filters.remove(filters.size() - 1).name());
+                results = rank(movies, filters);
+            }
+        }
+
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("result", results.isEmpty() ? "NO_MATCH" : "OK");
+        response.put("relaxedFilters", relaxed);
+        response.put("movies", results);
+        return response;
+    }
+
+    private List<Map<String, Object>> rank(List<Movie> movies, List<Filter> filters) {
+        int totalWeight = filters.stream().mapToInt(Filter::weight).sum();
+        List<Map<String, Object>> results = new ArrayList<>();
+        for (Movie movie : movies) {
+            List<String> missed = filters.stream().filter(f -> !f.test().test(movie)).map(Filter::name).toList();
+            int matchedWeight = filters.stream().filter(f -> f.test().test(movie)).mapToInt(Filter::weight).sum();
+            double score = 100.0 * matchedWeight / totalWeight;
+            if (score >= MIN_MATCH_SCORE) {
+                Map<String, Object> row = describe(movie);
+                row.put("matchScore", round(score, 1));
+                row.put("missedFilters", missed);
+                results.add(row);
+            }
+        }
+        results.sort(byHighest("matchScore").thenComparing(byHighest("rating")));
+        return results;
     }
 
     // ---------------------------------------------------------------- M1.2 Submit verified review
@@ -140,5 +225,43 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
 
     private static String label(AgeRating rating) {
         return rating != null ? rating.label : "NOT_RATED";
+    }
+
+    private ReleaseStatus status(Movie movie) {
+        return movie.statusAt(clock.now());
+    }
+
+    /** Only plain Java types go in the map, because other bundles cannot see this bundle's enums. */
+    private Map<String, Object> describe(Movie movie) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("movieId", movie.id());
+        row.put("movieName", movie.name());
+        row.put("genre", movie.genre().name());
+        row.put("language", movie.language().name());
+        row.put("rating", round(movie.rating(), 2));
+        row.put("ageRating", label(movie.ageRating()));
+        row.put("releaseStatus", status(movie).name());
+        return row;
+    }
+
+    private static <E extends Enum<E>> E parse(Class<E> type, String filterName, String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return Enum.valueOf(type, value.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("INVALID_FILTER: Unknown " + filterName + " '" + value + "'. Use one of "
+                    + Arrays.toString(type.getEnumConstants()) + ".");
+        }
+    }
+
+    private static Comparator<Map<String, Object>> byHighest(String key) {
+        return Comparator.comparingDouble((Map<String, Object> row) -> (double) row.get(key)).reversed();
+    }
+
+    private static double round(double value, int decimals) {
+        double factor = Math.pow(10, decimals);
+        return Math.round(value * factor) / factor;
     }
 }
