@@ -16,6 +16,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Date;
+import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -36,6 +38,40 @@ class Module1MovieDiscoveryIntegrationTest {
     @Autowired private MovieDiscoveryServiceImpl service;
     @Autowired private MovieRepository movieRepository;
     @Autowired private UserRepository userRepository;
+
+    // M1.1
+
+    @Test
+    void tcM101_searchRanksByMatchScore() {
+        List<Map<String, Object>> movies = service.searchMovies("scifiction", "english", 8.0, "now_showing");
+        assertThat(movies).extracting(m -> m.get("movieName")).containsExactly(
+                "Interstellar IMAX", "Dune: Part Two", "Star Harbour", "Orbit of Ash", "Comet Riders");
+        assertThat(movies).extracting(m -> m.get("matchScore")).containsExactly(100.0, 100.0, 90.0, 70.0, 70.0);
+    }
+
+    @Test
+    void tcM102_searchRelaxesLeastImportantFiltersFirst() throws Exception {
+        mockMvc.perform(get("/api/v1/module1/movies/search?genre=ROMANTIC&language=TAMIL&releaseStatus=COMING_SOON&minRating=8"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.relaxedFilters[0]").value("minRating"))
+                .andExpect(jsonPath("$.relaxedFilters[1]").value("releaseStatus"))
+                .andExpect(jsonPath("$.relaxedFilters[2]").value("language"))
+                .andExpect(jsonPath("$.movies.length()").value(1))
+                .andExpect(jsonPath("$.movies[0].movieName").value("Paper Kites"));
+    }
+
+    @Test
+    void tcM103_searchNoMatchNoFiltersAndInvalidFilter() throws Exception {
+        assertThat(service.searchAndRank("ANIME", null, null, null))
+                .containsEntry("result", "NO_MATCH").containsEntry("movies", List.of());
+        assertThat(service.searchMovies(null, null, null, null))
+                .extracting(m -> m.get("movieName")).hasSize(11).doesNotContain("Ocean Archive");
+        for (String bad : List.of("genre=WESTERN", "minRating=11", "releaseStatus=SOON")) {
+            mockMvc.perform(get("/api/v1/module1/movies/search?" + bad))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errorCode").value("INVALID_FILTER"));
+        }
+    }
 
     // M1.5
 

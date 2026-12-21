@@ -23,6 +23,16 @@ public class MovieDiscoveryController {
         this.clock = clock;
     }
 
+    @GetMapping("/movies/search")
+    @Operation(summary = "M1.1 Rank movies by how well they match the filters; relaxes the least important filter if none match")
+    public Map<String, Object> search(
+            @RequestParam(required = false) String genre,
+            @RequestParam(required = false) String language,
+            @RequestParam(required = false) Double minRating,
+            @RequestParam(required = false) String releaseStatus) {
+        return service.searchAndRank(genre, language, minRating, releaseStatus);
+    }
+
     @GetMapping("/users/{userId}/movies/{movieId}/age-check")
     @Operation(summary = "M1.5 Check a customer's age against the movie's age rating (also used by M4.1)")
     public Map<String, Object> checkAge(@PathVariable int userId, @PathVariable int movieId) {
