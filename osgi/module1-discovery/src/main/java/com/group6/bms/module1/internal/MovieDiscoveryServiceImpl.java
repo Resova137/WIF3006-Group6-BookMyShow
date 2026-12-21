@@ -221,7 +221,56 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
 
     @Override
     public List<Map<String, Object>> recommendMovies(int userId, int limit) {
-        throw new UnsupportedOperationException("M1.3 is not implemented yet.");
+        Customer customer = findCustomer(userId);
+        if (limit < 1) {
+            throw new IllegalArgumentException("INVALID_LIMIT: limit must be at least 1.");
+        }
+
+        // Without Module 4 there is no watch history, so everyone gets the top-rated list.
+        BookingLifecycleService m4 = bookings;
+        Map<Integer, Movie> watched = new LinkedHashMap<>();
+        if (m4 != null) {
+            bookedShows(m4, userId).stream()
+                    .filter(b -> b.endTime().isBefore(clock.now()))
+                    .forEach(b -> watched.put(b.movie().id(), b.movie()));
+        }
+
+        List<Map<String, Object>> results = new ArrayList<>();
+        for (Movie candidate : database.findMovies()) {
+            AgeCheck age = checkAge(customer.age(), candidate.ageRating());
+            if (watched.containsKey(candidate.id())
+                    || status(candidate) == ReleaseStatus.ENDED
+                    || age.decision() == AgeDecision.BLOCKED) {
+                continue;
+            }
+            Map<String, Object> row = describe(candidate);
+            if (watched.isEmpty()) {
+                row.put("score", round(candidate.rating() * 10, 1));
+                row.put("reason", m4 != null ? "Top rated" : "Top rated (watch history unavailable)");
+            } else {
+                long sameGenre = watched.values().stream().filter(m -> m.genre() == candidate.genre()).count();
+                long sameLanguage = watched.values().stream().filter(m -> m.language() == candidate.language()).count();
+                double score = 50.0 * sameGenre / watched.size()
+                        + 20.0 * sameLanguage / watched.size()
+                        + 3 * candidate.rating();
+                row.put("score", round(score, 1));
+                row.put("reason", recommendationReason(candidate, sameGenre, sameLanguage));
+            }
+            row.put("guardianRequired", age.decision() == AgeDecision.GUARDIAN_REQUIRED);
+            results.add(row);
+        }
+        results.sort(byHighest("score"));
+        return results.stream().limit(limit).toList();
+    }
+
+    private static String recommendationReason(Movie movie, long sameGenre, long sameLanguage) {
+        if (sameGenre > 0) {
+            return "You watched " + sameGenre + " " + movie.genre() + " movie(s)";
+        }
+        if (sameLanguage > 0) {
+            return "You watched " + sameLanguage + " " + movie.language() + " movie(s)";
+        }
+        return "Highly rated";
     }
 
     // ---------------------------------------------------------------- M1.4 Send now-showing alerts

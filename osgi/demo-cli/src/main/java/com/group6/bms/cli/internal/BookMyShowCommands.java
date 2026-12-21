@@ -33,6 +33,7 @@ import java.util.function.Consumer;
                 "osgi.command.function=reconfig",
                 "osgi.command.function=search",
                 "osgi.command.function=review",
+                "osgi.command.function=recommend",
                 "osgi.command.function=age",
                 "osgi.command.function=clock"
         }
@@ -284,6 +285,18 @@ public class BookMyShowCommands {
             Map<String, Object> r = svc.submitVerifiedReview(userId, movieId, score, comment);
             System.out.printf("[M1.2 REVIEW] Accepted for %s | Score=%s | Rating %s -> %s (%s review(s))%n",
                     r.get("movieName"), r.get("score"), r.get("oldRating"), r.get("newRating"), r.get("reviewCount"));
+        });
+    }
+
+    /** M1.3 */
+    public void recommend(int userId) {
+        module1("M1.3 RECOMMEND", svc -> {
+            List<Map<String, Object>> movies = svc.recommendMovies(userId, 5);
+            System.out.printf("[M1.3 RECOMMEND] %d movie(s) for user %d%n", movies.size(), userId);
+            for (Map<String, Object> m : movies) {
+                System.out.printf("%s | Score=%s | %s%s%n", movieLine(m), m.get("score"), m.get("reason"),
+                        Boolean.TRUE.equals(m.get("guardianRequired")) ? " | Guardian required" : "");
+            }
         });
     }
 

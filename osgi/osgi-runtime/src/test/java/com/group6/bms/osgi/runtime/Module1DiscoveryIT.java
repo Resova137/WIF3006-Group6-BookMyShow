@@ -157,10 +157,46 @@ class Module1DiscoveryIT {
 
         bundle("module4-booking").stop();
         assertError("BOOKING_SERVICE_UNAVAILABLE", () -> module1.submitVerifiedReview(CUSTOMER, INTERSTELLAR, 10, null));
+        Map<String, Object> top = module1.recommendMovies(CUSTOMER, 5).get(0);
+        assertEquals("Interstellar IMAX", top.get("movieName"));
+        assertEquals("Top rated (watch history unavailable)", top.get("reason"));
 
         bundle("module4-booking").start();
         service(BookingLifecycleService.class);
+        assertEquals("You watched 1 SCIFICTION movie(s)", module1.recommendMovies(CUSTOMER, 5).get(0).get("reason"));
         assertEquals(9.17, module1.submitVerifiedReview(CUSTOMER, INTERSTELLAR, 10, null).get("newRating"));
+    }
+
+    // M1.3
+
+    @Test
+    void tcM108_newCustomerGetsTopRated() {
+        List<Map<String, Object>> movies = module1.recommendMovies(CUSTOMER, 5);
+        assertEquals(List.of("Interstellar IMAX", "Dune: Part Two", "Iron Monsoon", "Orbit of Ash", "Little Comet"),
+                values(movies, "movieName"));
+        assertEquals(List.of(90.0, 88.0, 83.0, 81.0, 80.0), values(movies, "score"));
+        movies.forEach(m -> assertEquals("Top rated", m.get("reason")));
+    }
+
+    @Test
+    void tcM109_recommendationsFollowWatchHistory() throws Exception {
+        book(CUSTOMER, INTERSTELLAR_SHOW, "1E");
+        setClock(6);
+        List<Map<String, Object>> movies = module1.recommendMovies(CUSTOMER, 5);
+        assertEquals(List.of("Dune: Part Two", "Comet Riders", "Star Harbour", "Orbit of Ash", "Little Comet"),
+                values(movies, "movieName"));
+        assertEquals(List.of(96.4, 93.4, 92.2, 74.3, 44.0), values(movies, "score"));
+        assertEquals("You watched 1 SCIFICTION movie(s)", movies.get(0).get("reason"));
+    }
+
+    @Test
+    void tcM110_childNeverGetsMoviesRated16Or18() {
+        List<Map<String, Object>> movies = module1.recommendMovies(CHILD, 20);
+        assertFalse(movies.isEmpty());
+        for (Map<String, Object> movie : movies) {
+            assertTrue(List.of("U", "P12").contains(movie.get("ageRating")), movie.toString());
+            assertEquals("P12".equals(movie.get("ageRating")), movie.get("guardianRequired"));
+        }
     }
 
     // M1.5
