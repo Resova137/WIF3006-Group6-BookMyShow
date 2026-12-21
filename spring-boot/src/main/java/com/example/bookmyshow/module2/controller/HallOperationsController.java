@@ -3,6 +3,10 @@ package com.example.bookmyshow.module2.controller;
 import com.example.bookmyshow.module2.dto.ScheduleCheckResponse;
 import com.example.bookmyshow.module2.dto.ScheduleShowRequest;
 import com.example.bookmyshow.module2.dto.ScheduledShowResponse;
+import com.example.bookmyshow.module2.dto.SeatBlockRequest;
+import com.example.bookmyshow.module2.dto.SeatBlockResponse;
+import com.example.bookmyshow.module2.dto.SeatMapResponse;
+import com.example.bookmyshow.module2.model.SeatBlock;
 import com.example.bookmyshow.module2.service.HallOperationsServiceImpl;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -46,5 +50,23 @@ public class HallOperationsController {
             @PathVariable int theaterId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         return hallOperationsService.getHallSchedule(theaterId, date);
+    }
+
+    @GetMapping("/shows/{showId}/seat-map")
+    @Operation(summary = "M2.2 Seat map with each seat's state: AVAILABLE, HELD, BOOKED, BLOCKED_MAINTENANCE or BLOCKED_VIP")
+    public SeatMapResponse getSeatMap(@PathVariable int showId) {
+        return hallOperationsService.getSeatMap(showId);
+    }
+
+    @PostMapping("/shows/{showId}/seat-blocks")
+    @Operation(summary = "M2.2 Block (maintenance/VIP) or unblock seats; all-or-nothing, refuses booked or held seats")
+    public SeatBlockResponse changeSeatBlocks(@PathVariable int showId, @Valid @RequestBody SeatBlockRequest request) {
+        return hallOperationsService.changeSeatBlocks(showId, request);
+    }
+
+    @GetMapping("/shows/{showId}/seat-blocks/history")
+    @Operation(summary = "M2.2 Block and unblock history for a show (audit trail), newest first")
+    public List<SeatBlock> getSeatBlockHistory(@PathVariable int showId) {
+        return hallOperationsService.getSeatBlockHistory(showId);
     }
 }
