@@ -119,6 +119,50 @@ class Module1DiscoveryIT {
         assertError("INVALID_FILTER", () -> module1.searchMovies(null, null, null, "SOON"));
     }
 
+    // M1.2
+
+    @Test
+    void tcM104_105_reviewAcceptedOnceAndRatingRecalculated() throws Exception {
+        book(CUSTOMER, INTERSTELLAR_SHOW, "1A");
+        setClock(6);
+        Map<String, Object> review = module1.submitVerifiedReview(CUSTOMER, INTERSTELLAR, 10, "Great");
+        assertEquals(9.0, review.get("oldRating"));
+        assertEquals(9.17, review.get("newRating"));
+        assertEquals(1, review.get("reviewCount"));
+
+        assertError("DUPLICATE_REVIEW", () -> module1.submitVerifiedReview(CUSTOMER, INTERSTELLAR, 1, null));
+        assertEquals(9.17, module1.searchMovies(null, null, null, null).get(0).get("rating"));
+    }
+
+    @Test
+    void tcM106_cancelledBookingCannotReview() throws Exception {
+        String reference = book(CUSTOMER, INTERSTELLAR_SHOW, "1B");
+        service(BookingLifecycleService.class).cancelBooking(reference, "Changed plans");
+        setClock(6);
+        assertError("NOT_VERIFIED_VIEWER", () -> module1.submitVerifiedReview(CUSTOMER, INTERSTELLAR, 8, null));
+    }
+
+    @Test
+    void tcM107_reviewBeforeShowEndsOrWithBadScoreIsRejected() throws Exception {
+        book(CUSTOMER, INTERSTELLAR_SHOW, "1C");
+        assertError("SHOW_NOT_ENDED", () -> module1.submitVerifiedReview(CUSTOMER, INTERSTELLAR, 8, null));
+        assertError("INVALID_SCORE", () -> module1.submitVerifiedReview(CUSTOMER, INTERSTELLAR, 11, null));
+        assertError("NOT_VERIFIED_VIEWER", () -> module1.submitVerifiedReview(CUSTOMER, DUNE, 8, null));
+    }
+
+    @Test
+    void tcM114_module1KeepsWorkingWhileModule4IsStoppedAndRecovers() throws Exception {
+        book(CUSTOMER, INTERSTELLAR_SHOW, "1D");
+        setClock(6);
+
+        bundle("module4-booking").stop();
+        assertError("BOOKING_SERVICE_UNAVAILABLE", () -> module1.submitVerifiedReview(CUSTOMER, INTERSTELLAR, 10, null));
+
+        bundle("module4-booking").start();
+        service(BookingLifecycleService.class);
+        assertEquals(9.17, module1.submitVerifiedReview(CUSTOMER, INTERSTELLAR, 10, null).get("newRating"));
+    }
+
     // M1.5
 
     @Test
@@ -167,6 +211,20 @@ class Module1DiscoveryIT {
     private static void assertError(String errorCode, Executable call) {
         RuntimeException ex = assertThrows(RuntimeException.class, call);
         assertTrue(ex.getMessage().startsWith(errorCode + ": "), "Expected " + errorCode + " but got: " + ex.getMessage());
+    }
+
+    private String book(int userId, int showId, String seat) throws Exception {
+        BookingLifecycleService module4 = service(BookingLifecycleService.class);
+        SeatHoldDto hold = module4.createSeatHold(userId, showId, List.of(seat), null);
+        return module4.checkout(hold.holdToken(), "CARD", "VISA-1234", null, Map.of()).bookingReference();
+    }
+
+    /** Moves Module 1's clock through the real bms:clock command. */
+    private void setClock(long hoursAhead) throws Exception {
+        ServiceReference<?> ref = ctx.getAllServiceReferences(null, "(osgi.command.scope=bms)")[0];
+        Object commands = ctx.getService(ref);
+        commands.getClass().getMethod("clock", long.class).invoke(commands, hoursAhead);
+        assertEquals(hoursAhead, ctx.getServiceReference(MovieDiscoveryService.class).getProperty("clockOffsetHours"));
     }
 
     @SuppressWarnings("unchecked")

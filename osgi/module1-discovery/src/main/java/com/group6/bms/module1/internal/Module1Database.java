@@ -85,6 +85,17 @@ final class Module1Database {
                 rs.getInt("score_sum"));
     }
 
+    // ---------------------------------------------------------------- Reviews
+
+    boolean hasReview(int userId, int movieId) {
+        return !query("SELECT 1 FROM reviews WHERE user_id = ? AND movie_id = ?", rs -> 1, userId, movieId).isEmpty();
+    }
+
+    /** Returns false if the customer has already reviewed this movie. */
+    boolean addReview(int userId, int movieId, int score, String comment, LocalDateTime createdAt) {
+        return update("INSERT INTO reviews VALUES (?, ?, ?, ?, ?)", userId, movieId, score, comment, createdAt) == 1;
+    }
+
     // ---------------------------------------------------------------- SQL helpers
 
     <T> List<T> query(String sql, RowMapper<T> mapper, Object... args) {

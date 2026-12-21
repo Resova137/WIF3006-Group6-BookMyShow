@@ -1,6 +1,9 @@
 package com.group6.bms.module1.internal;
 
+import com.group6.bms.api.dto.BookingModels.CheckoutReceipt;
+import com.group6.bms.api.dto.BookingModels.ShowInfo;
 import com.group6.bms.api.module1.MovieDiscoveryService;
+import com.group6.bms.api.module4.BookingLifecycleService;
 import com.group6.bms.module1.internal.Module1Database.Customer;
 import com.group6.bms.module1.internal.Movie.AgeRating;
 import com.group6.bms.module1.internal.Movie.Genre;
@@ -8,6 +11,7 @@ import com.group6.bms.module1.internal.Movie.Language;
 import com.group6.bms.module1.internal.Movie.ReleaseStatus;
 import org.osgi.service.component.annotations.*;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -19,6 +23,7 @@ import java.util.function.Predicate;
 
 /**
  * Module 1 business rules (Abdul Hafiz, 22001157), the same as in Spring Boot.
+ * The other modules are optional and dynamic, so this bundle keeps running while they are stopped.
  * Every error message starts with its error code, as in Module 4.
  */
 @Component(
@@ -38,6 +43,10 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
 
     private final Module1Clock clock = new Module1Clock();
     private Module1Database database;
+
+    @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC,
+            policyOption = ReferencePolicyOption.GREEDY)
+    private volatile BookingLifecycleService bookings;
 
     @Activate
     protected void activate(Map<String, Object> config) {
@@ -138,7 +147,74 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
 
     @Override
     public Map<String, Object> submitVerifiedReview(int userId, int movieId, int rating, String comment) {
-        throw new UnsupportedOperationException("M1.2 is not implemented yet.");
+        findCustomer(userId);
+        Movie movie = findMovie(movieId);
+        if (rating < 1 || rating > 10) {
+            throw new IllegalArgumentException("INVALID_SCORE: Score must be a whole number from 1 to 10.");
+        }
+        if (comment != null && comment.length() > 500) {
+            throw new IllegalArgumentException("INVALID_REQUEST: comment must be 500 characters or fewer.");
+        }
+        if (database.hasReview(userId, movieId)) {
+            throw duplicateReview();
+        }
+
+        BookingLifecycleService m4 = bookings;
+        if (m4 == null) {
+            throw new IllegalStateException("BOOKING_SERVICE_UNAVAILABLE: Bookings cannot be checked right now. Please try again later.");
+        }
+        List<BookedShow> booked = bookedShows(m4, userId).stream().filter(b -> b.movie().id() == movieId).toList();
+        if (booked.isEmpty()) {
+            throw new IllegalArgumentException("NOT_VERIFIED_VIEWER: Only customers with a confirmed booking for this movie can review it.");
+        }
+        LocalDateTime opensAt = booked.stream().map(BookedShow::endTime).min(Comparator.naturalOrder()).orElseThrow();
+        if (!opensAt.isBefore(clock.now())) {
+            throw new IllegalArgumentException("SHOW_NOT_ENDED: You can review this movie after your show ends at " + opensAt + ".");
+        }
+
+        if (!database.addReview(userId, movieId, rating, comment, clock.now())) {
+            throw duplicateReview(); // the same review was sent twice at the same moment
+        }
+        Movie updated = findMovie(movieId);
+
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("movieName", movie.name());
+        response.put("score", rating);
+        response.put("oldRating", round(movie.rating(), 2));
+        response.put("newRating", round(updated.rating(), 2));
+        response.put("reviewCount", updated.reviewCount());
+        return response;
+    }
+
+    private static IllegalStateException duplicateReview() {
+        return new IllegalStateException("DUPLICATE_REVIEW: You have already reviewed this movie.");
+    }
+
+    /** A movie the customer has a confirmed booking for, and when that show ends. */
+    private record BookedShow(Movie movie, LocalDateTime endTime) {
+    }
+
+    /**
+     * Bookings have no show time, so they are joined to shows by showId.
+     * Shows have no movie ID, so they are matched to Module 1's movies by name.
+     */
+    private List<BookedShow> bookedShows(BookingLifecycleService m4, int userId) {
+        List<Movie> movies = database.findMovies();
+        List<ShowInfo> shows = m4.listShows();
+        List<BookedShow> results = new ArrayList<>();
+        for (CheckoutReceipt booking : m4.listBookings()) {
+            if (booking.userId() != userId || !"CONFIRMED".equals(booking.status())) {
+                continue;
+            }
+            for (ShowInfo show : shows) {
+                for (Movie movie : movies) {
+                    if (show.showId() == booking.showId() && movie.name().equalsIgnoreCase(show.movieName().trim())) {
+                        results.add(new BookedShow(movie, show.showDateTime().plusMinutes(movie.durationMinutes())));
+                    }
+                }
+            }
+        }
+        return results;
     }
 
     // ---------------------------------------------------------------- M1.3 Recommend movies

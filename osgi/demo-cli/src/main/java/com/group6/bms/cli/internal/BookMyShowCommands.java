@@ -32,6 +32,7 @@ import java.util.function.Consumer;
                 "osgi.command.function=demo",
                 "osgi.command.function=reconfig",
                 "osgi.command.function=search",
+                "osgi.command.function=review",
                 "osgi.command.function=age",
                 "osgi.command.function=clock"
         }
@@ -275,6 +276,15 @@ public class BookMyShowCommands {
     private static String movieLine(Map<?, ?> m) {
         return String.format("  #%s %s | %s %s | Rating=%s | Age=%s | %s", m.get("movieId"), m.get("movieName"),
                 m.get("genre"), m.get("language"), m.get("rating"), m.get("ageRating"), m.get("releaseStatus"));
+    }
+
+    /** M1.2, for example: bms:review 1 2 10 "Great movie". */
+    public void review(int userId, int movieId, int score, String comment) {
+        module1("M1.2 REVIEW", svc -> {
+            Map<String, Object> r = svc.submitVerifiedReview(userId, movieId, score, comment);
+            System.out.printf("[M1.2 REVIEW] Accepted for %s | Score=%s | Rating %s -> %s (%s review(s))%n",
+                    r.get("movieName"), r.get("score"), r.get("oldRating"), r.get("newRating"), r.get("reviewCount"));
+        });
     }
 
     /** M1.5 */
