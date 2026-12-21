@@ -51,6 +51,12 @@ public class MovieDiscoveryController {
         return service.getReviews(movieId);
     }
 
+    @GetMapping("/users/{userId}/recommendations")
+    @Operation(summary = "M1.3 Recommend unwatched movies with a score and reason for each")
+    public List<Map<String, Object>> recommend(@PathVariable int userId, @RequestParam(defaultValue = "5") int limit) {
+        return service.recommendMovies(userId, limit);
+    }
+
     @GetMapping("/users/{userId}/movies/{movieId}/age-check")
     @Operation(summary = "M1.5 Check a customer's age against the movie's age rating (also used by M4.1)")
     public Map<String, Object> checkAge(@PathVariable int userId, @PathVariable int movieId) {

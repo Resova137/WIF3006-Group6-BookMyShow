@@ -47,6 +47,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class Module1MovieDiscoveryIntegrationTest {
 
     private static final int CUSTOMER = 1;
+    private static final int CHILD = 3;
     private static final int INTERSTELLAR_SHOW = 3;
 
     @Autowired private MockMvc mockMvc;
@@ -127,6 +128,35 @@ class Module1MovieDiscoveryIntegrationTest {
         book(CUSTOMER, INTERSTELLAR_SHOW, "1C");
         assertError("SHOW_NOT_ENDED", () -> service.submitVerifiedReview(CUSTOMER, 2, 8, null));
         assertError("INVALID_SCORE", () -> service.submitVerifiedReview(CUSTOMER, 2, 11, null));
+    }
+
+    // M1.3
+
+    @Test
+    void tcM108_newCustomerGetsTopRated() {
+        List<Map<String, Object>> movies = service.recommendMovies(CUSTOMER, 5);
+        assertThat(movies).extracting(m -> m.get("movieName")).containsExactly(
+                "Interstellar IMAX", "Dune: Part Two", "Iron Monsoon", "Orbit of Ash", "Little Comet");
+        assertThat(movies).allSatisfy(m -> assertThat(m).containsEntry("reason", "Top rated"));
+    }
+
+    @Test
+    void tcM109_recommendationsFollowWatchHistory() {
+        book(CUSTOMER, INTERSTELLAR_SHOW, "1D");
+        clock.setOffsetHours(6);
+        List<Map<String, Object>> movies = service.recommendMovies(CUSTOMER, 5);
+        assertThat(movies).extracting(m -> m.get("movieName")).containsExactly(
+                "Dune: Part Two", "Comet Riders", "Star Harbour", "Orbit of Ash", "Little Comet");
+        assertThat(movies).extracting(m -> m.get("score")).containsExactly(96.4, 93.4, 92.2, 74.3, 44.0);
+        assertThat(movies.get(0)).containsEntry("reason", "You watched 1 SCIFICTION movie(s)");
+    }
+
+    @Test
+    void tcM110_childNeverGetsMoviesRated16Or18() {
+        List<Map<String, Object>> movies = service.recommendMovies(CHILD, 20);
+        assertThat(movies).isNotEmpty().extracting(m -> m.get("ageRating")).containsOnly("U", "P12");
+        assertThat(movies).allSatisfy(m ->
+                assertThat(m.get("guardianRequired")).isEqualTo("P12".equals(m.get("ageRating"))));
     }
 
     // M1.5
