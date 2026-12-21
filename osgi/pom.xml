@@ -13,6 +13,7 @@
 
     <modules>
         <module>bookmyshow-api</module>
+        <module>module1-discovery</module>
         <module>module4-booking</module>
         <module>demo-cli</module>
         <module>osgi-runtime</module>

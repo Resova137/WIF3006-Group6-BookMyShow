@@ -117,6 +117,7 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
     }
 
     /** Same search as {@link #searchMovies}, but also says which filters were relaxed. */
+    @Override
     public Map<String, Object> searchAndRank(String genre, String language, Double minRating, String releaseStatus) {
         // Most important filter first, so the last one is always the next to relax.
         List<Filter> filters = new ArrayList<>();
@@ -300,6 +301,7 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
      * Not @Transactional on purpose: each alert is saved on its own,
      * so one failed delivery cannot undo the others.
      */
+    @Override
     public Map<String, Object> sendNowShowingAlerts(Integer staffUserId) {
         requireStaff(staffUserId);
         int sent = 0;
