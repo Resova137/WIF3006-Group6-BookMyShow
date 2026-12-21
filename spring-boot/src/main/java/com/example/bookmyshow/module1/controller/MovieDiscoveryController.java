@@ -1,11 +1,16 @@
 package com.example.bookmyshow.module1.controller;
 
+import com.example.bookmyshow.module1.dto.ReviewRequest;
+import com.example.bookmyshow.module1.model.Review;
 import com.example.bookmyshow.module1.service.Module1Clock;
 import com.example.bookmyshow.module1.service.MovieDiscoveryServiceImpl;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -33,9 +38,29 @@ public class MovieDiscoveryController {
         return service.searchAndRank(genre, language, minRating, releaseStatus);
     }
 
+    @PostMapping("/reviews")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "M1.2 Submit a review (1-10); needs a confirmed booking for a show that has ended")
+    public Map<String, Object> submitReview(@Valid @RequestBody ReviewRequest request) {
+        return service.submitVerifiedReview(request.userId(), request.movieId(), request.score(), request.comment());
+    }
+
+    @GetMapping("/movies/{movieId}/reviews")
+    @Operation(summary = "M1.2 List a movie's reviews, newest first")
+    public List<Review> getReviews(@PathVariable int movieId) {
+        return service.getReviews(movieId);
+    }
+
     @GetMapping("/users/{userId}/movies/{movieId}/age-check")
     @Operation(summary = "M1.5 Check a customer's age against the movie's age rating (also used by M4.1)")
     public Map<String, Object> checkAge(@PathVariable int userId, @PathVariable int movieId) {
         return service.checkAgeEligibility(userId, movieId);
+    }
+
+    @PostMapping("/demo/clock")
+    @Operation(summary = "Demo only: set how many hours Module 1's clock runs ahead of real time (0 = real time)")
+    public Map<String, Object> setDemoClock(@RequestParam int hoursAhead) {
+        clock.setOffsetHours(hoursAhead);
+        return Map.of("hoursAhead", hoursAhead, "module1Time", clock.now().toString());
     }
 }

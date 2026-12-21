@@ -4,13 +4,23 @@ import com.example.bookmyshow.Models.Movie;
 import com.example.bookmyshow.Models.User;
 import com.example.bookmyshow.Repository.MovieRepository;
 import com.example.bookmyshow.Repository.UserRepository;
+import com.example.bookmyshow.module1.exception.MovieDiscoveryException;
+import com.example.bookmyshow.module1.service.Module1Clock;
 import com.example.bookmyshow.module1.service.MovieDiscoveryServiceImpl;
+import com.example.bookmyshow.module4.dto.CancelBookingRequest;
+import com.example.bookmyshow.module4.dto.CheckoutRequest;
+import com.example.bookmyshow.module4.dto.SeatHoldRequest;
+import com.example.bookmyshow.module4.dto.SeatHoldResponse;
+import com.example.bookmyshow.module4.enums.PaymentMethod;
+import com.example.bookmyshow.module4.service.BookingLifecycleService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,7 +30,9 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -34,10 +46,20 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @TestPropertySource(properties = "spring.datasource.url=jdbc:h2:mem:bmsdb_module1;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE")
 class Module1MovieDiscoveryIntegrationTest {
 
+    private static final int CUSTOMER = 1;
+    private static final int INTERSTELLAR_SHOW = 3;
+
     @Autowired private MockMvc mockMvc;
     @Autowired private MovieDiscoveryServiceImpl service;
+    @Autowired private BookingLifecycleService bookingService;
     @Autowired private MovieRepository movieRepository;
     @Autowired private UserRepository userRepository;
+    @Autowired private Module1Clock clock;
+
+    @AfterEach
+    void resetClock() {
+        clock.setOffsetHours(0);
+    }
 
     // M1.1
 
@@ -71,6 +93,40 @@ class Module1MovieDiscoveryIntegrationTest {
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.errorCode").value("INVALID_FILTER"));
         }
+    }
+
+    // M1.2
+
+    @Test
+    void tcM104_105_reviewAcceptedOnceAndRatingRecalculated() throws Exception {
+        book(CUSTOMER, INTERSTELLAR_SHOW, "1A");
+        clock.setOffsetHours(6);
+        String body = "{\"userId\":1,\"movieId\":2,\"score\":10,\"comment\":\"Great\"}";
+
+        mockMvc.perform(post("/api/v1/module1/reviews").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.oldRating").value(9.0))
+                .andExpect(jsonPath("$.newRating").value(9.17))
+                .andExpect(jsonPath("$.reviewCount").value(1));
+        mockMvc.perform(post("/api/v1/module1/reviews").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("DUPLICATE_REVIEW"));
+        assertThat(service.getReviews(2)).hasSize(1);
+    }
+
+    @Test
+    void tcM106_cancelledBookingCannotReview() {
+        String reference = book(CUSTOMER, INTERSTELLAR_SHOW, "1B");
+        bookingService.cancelBooking(reference, new CancelBookingRequest("Changed plans"));
+        clock.setOffsetHours(6);
+        assertError("NOT_VERIFIED_VIEWER", () -> service.submitVerifiedReview(CUSTOMER, 2, 8, null));
+    }
+
+    @Test
+    void tcM107_reviewBeforeShowEndsOrWithBadScoreIsRejected() {
+        book(CUSTOMER, INTERSTELLAR_SHOW, "1C");
+        assertError("SHOW_NOT_ENDED", () -> service.submitVerifiedReview(CUSTOMER, 2, 8, null));
+        assertError("INVALID_SCORE", () -> service.submitVerifiedReview(CUSTOMER, 2, 11, null));
     }
 
     // M1.5
@@ -112,7 +168,22 @@ class Module1MovieDiscoveryIntegrationTest {
                 .containsEntry("eligible", !"BLOCKED".equals(expected));
     }
 
+    private void assertError(String errorCode, org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
+        assertThatThrownBy(call).isInstanceOfSatisfying(MovieDiscoveryException.class,
+                ex -> assertThat(ex.getErrorCode()).isEqualTo(errorCode));
+    }
+
     private int movieId(String name) {
         return movieRepository.findByMovieName(name).getId();
+    }
+
+    private String book(int userId, int showId, String seat) {
+        SeatHoldResponse hold = bookingService.createSeatHold(
+                SeatHoldRequest.builder().userId(userId).showId(showId).seatNumbers(List.of(seat)).build());
+        return bookingService.checkout(CheckoutRequest.builder()
+                .holdToken(hold.getHoldToken())
+                .paymentMethod(PaymentMethod.CARD)
+                .paymentDetails("VISA-1234")
+                .build()).getBookingReference();
     }
 }

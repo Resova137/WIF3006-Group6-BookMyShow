@@ -3,8 +3,10 @@ package com.example.bookmyshow.module1.service;
 import com.example.bookmyshow.Enums.Genre;
 import com.example.bookmyshow.Enums.Language;
 import com.example.bookmyshow.Models.Movie;
+import com.example.bookmyshow.Models.Show;
 import com.example.bookmyshow.Models.User;
 import com.example.bookmyshow.Repository.MovieRepository;
+import com.example.bookmyshow.Repository.ShowRepository;
 import com.example.bookmyshow.Repository.UserRepository;
 import com.example.bookmyshow.module1.api.MovieDiscoveryService;
 import com.example.bookmyshow.module1.enums.AgeDecision;
@@ -12,12 +14,18 @@ import com.example.bookmyshow.module1.enums.AgeRating;
 import com.example.bookmyshow.module1.enums.ReleaseStatus;
 import com.example.bookmyshow.module1.exception.MovieDiscoveryException;
 import com.example.bookmyshow.module1.model.MovieProfile;
+import com.example.bookmyshow.module1.model.Review;
+import com.example.bookmyshow.module1.repository.CustomerBookingRepository;
 import com.example.bookmyshow.module1.repository.MovieProfileRepository;
+import com.example.bookmyshow.module1.repository.ReviewRepository;
+import com.example.bookmyshow.module4.enums.BookingStatus;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -26,6 +34,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Predicate;
 
 /**
@@ -43,21 +52,31 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
     private static final double MIN_MATCH_SCORE = 70;
 
     // M1.2 weighted rating: the starting rating counts as this many votes
+    private static final int STARTING_VOTES = 5;
     private static final double DEFAULT_STARTING_RATING = 6.0;
 
     private final MovieRepository movieRepository;
     private final UserRepository userRepository;
+    private final ShowRepository showRepository;
+    private final CustomerBookingRepository bookingRepository;
     private final MovieProfileRepository profileRepository;
+    private final ReviewRepository reviewRepository;
     private final Module1Clock clock;
 
     public MovieDiscoveryServiceImpl(
             MovieRepository movieRepository,
             UserRepository userRepository,
+            ShowRepository showRepository,
+            CustomerBookingRepository bookingRepository,
             MovieProfileRepository profileRepository,
+            ReviewRepository reviewRepository,
             Module1Clock clock) {
         this.movieRepository = movieRepository;
         this.userRepository = userRepository;
+        this.showRepository = showRepository;
+        this.bookingRepository = bookingRepository;
         this.profileRepository = profileRepository;
+        this.reviewRepository = reviewRepository;
         this.clock = clock;
     }
 
@@ -142,11 +161,59 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
 
     @Override
     public Map<String, Object> submitVerifiedReview(int userId, int movieId, int rating, String comment) {
-        throw new UnsupportedOperationException("M1.2 is not implemented yet.");
+        findUser(userId);
+        Movie movie = findMovie(movieId);
+        if (rating < 1 || rating > 10) {
+            throw badRequest("INVALID_SCORE", "Score must be a whole number from 1 to 10.");
+        }
+        if (reviewRepository.existsByUserIdAndMovieId(userId, movieId)) {
+            throw duplicateReview();
+        }
+
+        List<Show> bookedShows = bookedShows(userId).stream()
+                .filter(show -> show.getMovie().getId() == movieId)
+                .toList();
+        if (bookedShows.isEmpty()) {
+            throw badRequest("NOT_VERIFIED_VIEWER", "Only customers with a confirmed booking for this movie can review it.");
+        }
+        if (bookedShows.stream().noneMatch(this::hasEnded)) {
+            LocalDateTime opensAt = bookedShows.stream().map(this::endTime).min(Comparator.naturalOrder()).orElseThrow();
+            throw badRequest("SHOW_NOT_ENDED", "You can review this movie after your show ends at " + opensAt + ".");
+        }
+
+        double oldRating = weightedRating(movie);
+        try {
+            reviewRepository.saveAndFlush(Review.builder()
+                    .userId(userId)
+                    .movieId(movieId)
+                    .score(rating)
+                    .comment(comment)
+                    .createdAt(clock.now())
+                    .build());
+        } catch (DataIntegrityViolationException ex) {
+            throw duplicateReview(); // the same review was sent twice at the same moment
+        }
+
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("movieName", movie.getMovieName());
+        response.put("score", rating);
+        response.put("oldRating", round(oldRating, 2));
+        response.put("newRating", round(weightedRating(movie), 2));
+        response.put("reviewCount", getReviews(movieId).size());
+        return response;
     }
 
+    public List<Review> getReviews(int movieId) {
+        findMovie(movieId);
+        return reviewRepository.findByMovieIdOrderByCreatedAtDesc(movieId);
+    }
+
+    /** (5 x starting rating + sum of scores) / (5 + number of reviews), so one extreme score cannot swing it. */
     private double weightedRating(Movie movie) {
-        return movie.getRating() > 0 ? movie.getRating() : DEFAULT_STARTING_RATING;
+        double starting = movie.getRating() > 0 ? movie.getRating() : DEFAULT_STARTING_RATING;
+        List<Review> reviews = reviewRepository.findByMovieIdOrderByCreatedAtDesc(movie.getId());
+        int sum = reviews.stream().mapToInt(Review::getScore).sum();
+        return (STARTING_VOTES * starting + sum) / (STARTING_VOTES + reviews.size());
     }
 
     // ---------------------------------------------------------------- M1.3 Recommend movies
@@ -245,6 +312,26 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
         return row;
     }
 
+    /** Shows the customer has a confirmed booking for. Uses BookingOrder, as a cancelled booking keeps its Ticket. */
+    private List<Show> bookedShows(int userId) {
+        return bookingRepository.findByUserIdAndStatus(userId, BookingStatus.CONFIRMED).stream()
+                .map(booking -> showRepository.findById(booking.getShowId()).orElse(null))
+                .filter(Objects::nonNull)
+                .filter(show -> show.getMovie() != null)
+                .toList();
+    }
+
+    private boolean hasEnded(Show show) {
+        return endTime(show).isBefore(clock.now());
+    }
+
+    /** Reads the time from the show, not the booking, because Module 2 can move a show after it was booked. */
+    private LocalDateTime endTime(Show show) {
+        LocalTime start = show.getTime() != null ? show.getTime() : LocalTime.NOON;
+        return toLocalDateTime(show.getDate()).toLocalDate().atTime(start)
+                .plusMinutes((long) Math.ceil(show.getMovie().getDuration()));
+    }
+
     private LocalDateTime toLocalDateTime(Date date) {
         return LocalDateTime.ofInstant(Instant.ofEpochMilli(date.getTime()), clock.zone());
     }
@@ -282,6 +369,10 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
     private static double round(double value, int decimals) {
         double factor = Math.pow(10, decimals);
         return Math.round(value * factor) / factor;
+    }
+
+    private static MovieDiscoveryException duplicateReview() {
+        return new MovieDiscoveryException(HttpStatus.CONFLICT, "DUPLICATE_REVIEW", "You have already reviewed this movie.");
     }
 
     private static MovieDiscoveryException badRequest(String errorCode, String message) {
