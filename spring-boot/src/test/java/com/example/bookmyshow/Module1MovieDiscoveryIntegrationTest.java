@@ -7,6 +7,7 @@ import com.example.bookmyshow.Repository.UserRepository;
 import com.example.bookmyshow.module1.exception.MovieDiscoveryException;
 import com.example.bookmyshow.module1.service.Module1Clock;
 import com.example.bookmyshow.module1.service.MovieDiscoveryServiceImpl;
+import com.example.bookmyshow.module3.api.NotificationAnalyticsService;
 import com.example.bookmyshow.module4.dto.CancelBookingRequest;
 import com.example.bookmyshow.module4.dto.CheckoutRequest;
 import com.example.bookmyshow.module4.dto.SeatHoldRequest;
@@ -20,6 +21,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -31,6 +33,12 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -56,6 +64,7 @@ class Module1MovieDiscoveryIntegrationTest {
     @Autowired private MovieRepository movieRepository;
     @Autowired private UserRepository userRepository;
     @Autowired private Module1Clock clock;
+    @MockBean private NotificationAnalyticsService module3;
 
     @AfterEach
     void resetClock() {
@@ -157,6 +166,33 @@ class Module1MovieDiscoveryIntegrationTest {
         assertThat(movies).isNotEmpty().extracting(m -> m.get("ageRating")).containsOnly("U", "P12");
         assertThat(movies).allSatisfy(m ->
                 assertThat(m.get("guardianRequired")).isEqualTo("P12".equals(m.get("ageRating"))));
+    }
+
+    // M1.4
+
+    @Test
+    void tcM111_alertIsSentOnlyOnce() {
+        int cometRiders = movieId("Comet Riders");
+        assertThat(service.manageWatchlist(CUSTOMER, cometRiders, true)).containsEntry("alertOn", true);
+        assertError("ALREADY_IN_WATCHLIST", () -> service.manageWatchlist(CUSTOMER, cometRiders, true));
+        assertThat(service.manageWatchlist(CUSTOMER, movieId("Star Harbour"), true)).containsEntry("alertOn", false);
+
+        assertThat(service.sendNowShowingAlerts(null)).isEqualTo(Map.of("sent", 0, "stored", 0, "skipped", 0));
+        clock.setOffsetHours(6);
+        assertThat(service.sendNowShowingAlerts(null)).isEqualTo(Map.of("sent", 1, "stored", 0, "skipped", 0));
+        assertThat(service.sendNowShowingAlerts(null)).isEqualTo(Map.of("sent", 0, "stored", 0, "skipped", 1));
+        verify(module3, times(1)).dispatchSimulatedNotification(eq(CUSTOMER), any(), eq("NOW_SHOWING"), any());
+    }
+
+    @Test
+    void tcM112_alertIsStoredWhenModule3Fails() {
+        when(module3.dispatchSimulatedNotification(anyInt(), any(), any(), any()))
+                .thenThrow(new IllegalStateException("Module 3 is down"));
+        service.manageWatchlist(CUSTOMER, movieId("Comet Riders"), true);
+        clock.setOffsetHours(6);
+        assertThat(service.sendNowShowingAlerts(null)).isEqualTo(Map.of("sent", 0, "stored", 1, "skipped", 0));
+        assertThat(service.getAlerts(CUSTOMER)).singleElement()
+                .satisfies(alert -> assertThat(alert.getStatus()).hasToString("STORED"));
     }
 
     // M1.5

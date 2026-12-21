@@ -1,6 +1,7 @@
 package com.example.bookmyshow.module1.controller;
 
 import com.example.bookmyshow.module1.dto.ReviewRequest;
+import com.example.bookmyshow.module1.model.NowShowingAlert;
 import com.example.bookmyshow.module1.model.Review;
 import com.example.bookmyshow.module1.service.Module1Clock;
 import com.example.bookmyshow.module1.service.MovieDiscoveryServiceImpl;
@@ -57,10 +58,41 @@ public class MovieDiscoveryController {
         return service.recommendMovies(userId, limit);
     }
 
+    @PostMapping("/alerts/now-showing")
+    @Operation(summary = "M1.4 Staff: alert customers whose saved movies have started showing, once per movie")
+    public Map<String, Object> sendAlerts(@RequestParam(required = false) Integer staffUserId) {
+        return service.sendNowShowingAlerts(staffUserId);
+    }
+
+    @GetMapping("/users/{userId}/alerts")
+    @Operation(summary = "M1.4 List a customer's alerts, newest first")
+    public List<NowShowingAlert> getAlerts(@PathVariable int userId) {
+        return service.getAlerts(userId);
+    }
+
     @GetMapping("/users/{userId}/movies/{movieId}/age-check")
     @Operation(summary = "M1.5 Check a customer's age against the movie's age rating (also used by M4.1)")
     public Map<String, Object> checkAge(@PathVariable int userId, @PathVariable int movieId) {
         return service.checkAgeEligibility(userId, movieId);
+    }
+
+    @GetMapping("/users/{userId}/watchlist")
+    @Operation(summary = "Supporting: view a customer's watchlist")
+    public List<Map<String, Object>> getWatchlist(@PathVariable int userId) {
+        return service.getWatchlist(userId);
+    }
+
+    @PostMapping("/users/{userId}/watchlist/{movieId}")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Supporting: save a movie to the watchlist")
+    public Map<String, Object> addToWatchlist(@PathVariable int userId, @PathVariable int movieId) {
+        return service.manageWatchlist(userId, movieId, true);
+    }
+
+    @DeleteMapping("/users/{userId}/watchlist/{movieId}")
+    @Operation(summary = "Supporting: remove a movie from the watchlist")
+    public Map<String, Object> removeFromWatchlist(@PathVariable int userId, @PathVariable int movieId) {
+        return service.manageWatchlist(userId, movieId, false);
     }
 
     @PostMapping("/demo/clock")

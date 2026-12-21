@@ -11,14 +11,24 @@ import com.example.bookmyshow.Repository.UserRepository;
 import com.example.bookmyshow.module1.api.MovieDiscoveryService;
 import com.example.bookmyshow.module1.enums.AgeDecision;
 import com.example.bookmyshow.module1.enums.AgeRating;
+import com.example.bookmyshow.module1.enums.AlertStatus;
 import com.example.bookmyshow.module1.enums.ReleaseStatus;
 import com.example.bookmyshow.module1.exception.MovieDiscoveryException;
 import com.example.bookmyshow.module1.model.MovieProfile;
+import com.example.bookmyshow.module1.model.NowShowingAlert;
 import com.example.bookmyshow.module1.model.Review;
+import com.example.bookmyshow.module1.model.WatchlistEntry;
 import com.example.bookmyshow.module1.repository.CustomerBookingRepository;
 import com.example.bookmyshow.module1.repository.MovieProfileRepository;
+import com.example.bookmyshow.module1.repository.NowShowingAlertRepository;
 import com.example.bookmyshow.module1.repository.ReviewRepository;
+import com.example.bookmyshow.module1.repository.WatchlistRepository;
+import com.example.bookmyshow.module3.api.NotificationAnalyticsService;
 import com.example.bookmyshow.module4.enums.BookingStatus;
+import com.example.bookmyshow.module5.api.AuthLoyaltyService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -44,6 +54,8 @@ import java.util.function.Predicate;
 @Service
 public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
 
+    private static final Logger log = LoggerFactory.getLogger(MovieDiscoveryServiceImpl.class);
+
     // M1.1 search
     private static final int GENRE_WEIGHT = 40;
     private static final int LANGUAGE_WEIGHT = 30;
@@ -61,6 +73,10 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
     private final CustomerBookingRepository bookingRepository;
     private final MovieProfileRepository profileRepository;
     private final ReviewRepository reviewRepository;
+    private final WatchlistRepository watchlistRepository;
+    private final NowShowingAlertRepository alertRepository;
+    private final ObjectProvider<NotificationAnalyticsService> notificationProvider;
+    private final ObjectProvider<AuthLoyaltyService> authProvider;
     private final Module1Clock clock;
 
     public MovieDiscoveryServiceImpl(
@@ -70,6 +86,10 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
             CustomerBookingRepository bookingRepository,
             MovieProfileRepository profileRepository,
             ReviewRepository reviewRepository,
+            WatchlistRepository watchlistRepository,
+            NowShowingAlertRepository alertRepository,
+            ObjectProvider<NotificationAnalyticsService> notificationProvider,
+            ObjectProvider<AuthLoyaltyService> authProvider,
             Module1Clock clock) {
         this.movieRepository = movieRepository;
         this.userRepository = userRepository;
@@ -77,6 +97,10 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
         this.bookingRepository = bookingRepository;
         this.profileRepository = profileRepository;
         this.reviewRepository = reviewRepository;
+        this.watchlistRepository = watchlistRepository;
+        this.alertRepository = alertRepository;
+        this.notificationProvider = notificationProvider;
+        this.authProvider = authProvider;
         this.clock = clock;
     }
 
@@ -272,6 +296,96 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
 
     // ---------------------------------------------------------------- M1.4 Send now-showing alerts
 
+    /**
+     * Not @Transactional on purpose: each alert is saved on its own,
+     * so one failed delivery cannot undo the others.
+     */
+    public Map<String, Object> sendNowShowingAlerts(Integer staffUserId) {
+        requireStaff(staffUserId);
+        int sent = 0;
+        int stored = 0;
+        int skipped = 0;
+        for (WatchlistEntry entry : watchlistRepository.findByAlertOnTrue()) {
+            User user = userRepository.findById(entry.getUserId()).orElse(null);
+            Movie movie = movieRepository.findById(entry.getMovieId()).orElse(null);
+            if (user == null || movie == null) {
+                continue;
+            }
+            MovieView view = view(movie);
+            if (view.status() != ReleaseStatus.NOW_SHOWING) {
+                continue;
+            }
+            if (alertRepository.existsByUserIdAndMovieId(user.getId(), movie.getId())
+                    || checkAge(user.getAge(), view.ageRating()).decision() == AgeDecision.BLOCKED) {
+                skipped++;
+                continue;
+            }
+
+            NowShowingAlert alert;
+            try {
+                alert = alertRepository.saveAndFlush(NowShowingAlert.builder()
+                        .userId(user.getId())
+                        .movieId(movie.getId())
+                        .message(movie.getMovieName() + " is now showing.")
+                        .status(AlertStatus.STORED)
+                        .createdAt(clock.now())
+                        .build());
+            } catch (DataIntegrityViolationException ex) {
+                skipped++; // another check running at the same time got there first
+                continue;
+            }
+            if (deliver(alert)) {
+                alert.setStatus(AlertStatus.SENT);
+                alertRepository.save(alert);
+                sent++;
+            } else {
+                stored++;
+            }
+        }
+
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("sent", sent);
+        response.put("stored", stored);
+        response.put("skipped", skipped);
+        return response;
+    }
+
+    public List<NowShowingAlert> getAlerts(int userId) {
+        findUser(userId);
+        return alertRepository.findByUserIdOrderByCreatedAtDesc(userId);
+    }
+
+    private boolean deliver(NowShowingAlert alert) {
+        NotificationAnalyticsService m3 = notificationProvider.getIfAvailable();
+        if (m3 == null) {
+            log.info("[Module 1] Module 3 unavailable; alert kept as STORED: {}", alert.getMessage());
+            return false;
+        }
+        try {
+            m3.dispatchSimulatedNotification(alert.getUserId(), "IN_APP", "NOW_SHOWING", alert.getMessage());
+            return true;
+        } catch (RuntimeException ex) {
+            log.warn("[Module 1] Module 3 could not deliver an alert, kept as STORED: {}", ex.getMessage());
+            return false;
+        }
+    }
+
+    /** Same rule as Module 2: skip the check until Module 5 exists, then enforce it. */
+    private void requireStaff(Integer userId) {
+        AuthLoyaltyService m5 = authProvider.getIfAvailable();
+        if (m5 == null) {
+            log.info("[Module 1] Module 5 unavailable; staff role not checked (userId={}).", userId);
+            return;
+        }
+        if (userId == null) {
+            throw new MovieDiscoveryException(HttpStatus.FORBIDDEN, "STAFF_ID_REQUIRED", "staffUserId is required.");
+        }
+        if (!m5.hasRole(userId, "CINEMA_STAFF") && !m5.hasRole(userId, "ADMIN")) {
+            throw new MovieDiscoveryException(HttpStatus.FORBIDDEN, "ACCESS_DENIED",
+                    "User " + userId + " is not cinema staff or an administrator.");
+        }
+    }
+
     // ---------------------------------------------------------------- M1.5 Validate age eligibility
 
     private record AgeCheck(AgeDecision decision, String reasonCode, String reason) {
@@ -319,9 +433,56 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
                 "Movie is rated " + rating.getLabel() + "; customer age is " + age + ".");
     }
 
+    // ---------------------------------------------------------------- Watchlist (supporting CRUD for M1.4)
+
     @Override
     public Map<String, Object> manageWatchlist(int userId, int movieId, boolean add) {
-        throw new UnsupportedOperationException("M1.4 is not implemented yet.");
+        findUser(userId);
+        MovieView movie = view(findMovie(movieId));
+        WatchlistEntry existing = watchlistRepository.findByUserIdAndMovieId(userId, movieId).orElse(null);
+
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("movieId", movieId);
+        response.put("movieName", movie.movie().getMovieName());
+        if (add) {
+            if (existing != null) {
+                throw alreadyInWatchlist();
+            }
+            // A movie that is already showing has nothing to wait for, so its alert stays off.
+            boolean alertOn = movie.status() == ReleaseStatus.COMING_SOON;
+            try {
+                watchlistRepository.saveAndFlush(WatchlistEntry.builder()
+                        .userId(userId)
+                        .movieId(movieId)
+                        .alertOn(alertOn)
+                        .addedAt(clock.now())
+                        .build());
+            } catch (DataIntegrityViolationException ex) {
+                throw alreadyInWatchlist();
+            }
+            response.put("action", "ADDED");
+            response.put("alertOn", alertOn);
+        } else {
+            if (existing == null) {
+                throw notFound("NOT_IN_WATCHLIST", "This movie is not in the watchlist.");
+            }
+            watchlistRepository.delete(existing);
+            response.put("action", "REMOVED");
+        }
+        return response;
+    }
+
+    public List<Map<String, Object>> getWatchlist(int userId) {
+        findUser(userId);
+        List<Map<String, Object>> results = new ArrayList<>();
+        for (WatchlistEntry entry : watchlistRepository.findByUserIdOrderByAddedAtDesc(userId)) {
+            movieRepository.findById(entry.getMovieId()).ifPresent(movie -> {
+                Map<String, Object> row = describe(view(movie));
+                row.put("alertOn", entry.isAlertOn());
+                results.add(row);
+            });
+        }
+        return results;
     }
 
     // ---------------------------------------------------------------- Shared helpers
@@ -420,6 +581,10 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
 
     private static MovieDiscoveryException duplicateReview() {
         return new MovieDiscoveryException(HttpStatus.CONFLICT, "DUPLICATE_REVIEW", "You have already reviewed this movie.");
+    }
+
+    private static MovieDiscoveryException alreadyInWatchlist() {
+        return new MovieDiscoveryException(HttpStatus.CONFLICT, "ALREADY_IN_WATCHLIST", "This movie is already in the watchlist.");
     }
 
     private static MovieDiscoveryException badRequest(String errorCode, String message) {
