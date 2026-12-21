@@ -21,6 +21,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.annotation.DirtiesContext;
@@ -452,22 +453,26 @@ class Module4CrossModuleIntegrationTest {
     static class CrossModuleStubConfig {
 
         @Bean
+        @Primary
         StubMovieDiscoveryService stubMovieDiscoveryService(BookingLifecycleService bookingService) {
             return new StubMovieDiscoveryService(bookingService);
         }
 
         @Bean
+        @Primary
         StubHallOperationsService stubHallOperationsService(BookingOrderRepository bookingOrderRepository,
                                                             BookingLifecycleService bookingService) {
             return new StubHallOperationsService(bookingOrderRepository, bookingService);
         }
 
         @Bean
+        @Primary
         StubNotificationAnalyticsService stubNotificationAnalyticsService(ShowSeatRepository showSeatRepository) {
             return new StubNotificationAnalyticsService(showSeatRepository);
         }
 
         @Bean
+        @Primary
         StubAuthLoyaltyService stubAuthLoyaltyService(BookingOrderRepository bookingOrderRepository) {
             return new StubAuthLoyaltyService(bookingOrderRepository);
         }
