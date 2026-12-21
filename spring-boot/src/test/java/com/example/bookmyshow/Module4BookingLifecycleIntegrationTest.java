@@ -16,6 +16,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.context.TestPropertySource;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -39,6 +40,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
+// Module 4's expected totals (e.g. RM 83.20) use the fixed seat prices, so Module 2 dynamic pricing is switched off here.
+@TestPropertySource(properties = "bms.hall.dynamic-pricing-enabled=false")
 class Module4BookingLifecycleIntegrationTest {
 
     @Autowired

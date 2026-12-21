@@ -10,6 +10,7 @@ import com.example.bookmyshow.Repository.MovieRepository;
 import com.example.bookmyshow.Repository.TheaterRepository;
 import com.example.bookmyshow.module2.api.HallOperationsService;
 import com.example.bookmyshow.module2.config.HallOperationsProperties;
+import com.example.bookmyshow.module2.dto.PriceQuoteResponse;
 import com.example.bookmyshow.module2.dto.ScheduleCheckResponse;
 import com.example.bookmyshow.module2.dto.SeatBlockRequest;
 import com.example.bookmyshow.module2.dto.SeatBlockResponse;
@@ -32,6 +33,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.DayOfWeek;
+import java.time.temporal.ChronoUnit;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -57,7 +61,8 @@ import java.util.stream.Collectors;
  * Implemented so far:
  *  - M2.1 Showtime conflict and cleaning-buffer validation per hall.
  *  - M2.2 Interactive seat map with maintenance or VIP seat blocking.
- * Still to come: M2.3 dynamic pricing, M2.4 cancel/reschedule, M2.5 occupancy.
+ *  - M2.3 Dynamic ticket pricing engine (weekend, peak hours, early bird, seat tier, price limits).
+ * Still to come: M2.4 cancel/reschedule, M2.5 occupancy.
  */
 @Service
 public class HallOperationsServiceImpl implements HallOperationsService {
@@ -331,6 +336,7 @@ public class HallOperationsServiceImpl implements HallOperationsService {
         Map<String, SeatBlock> blocks = seatBlockRepository.findByShowIdAndActiveTrue(showId).stream()
                 .collect(Collectors.toMap(SeatBlock::getSeatNo, Function.identity(), (a, b) -> a));
         Set<String> held = activelyHeldSeats(showId, now);
+        boolean showOnSale = hasStartTime(show) && now.isBefore(startOf(show));
 
         List<SeatMapResponse.SeatCell> cells = show.getShowSeatList().stream()
                 .sorted(Comparator.comparingInt((ShowSeat s) -> rowNumber(s.getSeatNo()))
@@ -347,10 +353,14 @@ public class HallOperationsServiceImpl implements HallOperationsService {
                     } else {
                         state = SeatState.AVAILABLE;
                     }
+                    BigDecimal currentPrice = (state == SeatState.AVAILABLE && showOnSale)
+                            ? getPriceQuote(showId, seat.getSeatNo(), now).getFinalPrice()
+                            : null;
                     return SeatMapResponse.SeatCell.builder()
                             .seatNo(seat.getSeatNo())
                             .seatType(seat.getSeatType() == null ? null : seat.getSeatType().name())
                             .basePrice(seat.getPrice())
+                            .currentPrice(currentPrice)
                             .state(state)
                             .blockNote(block == null ? null : block.getNote())
                             .build();
@@ -387,14 +397,122 @@ public class HallOperationsServiceImpl implements HallOperationsService {
     }
 
     // =====================================================================
-    // Not built yet (safe placeholders so Module 4 keeps working)
+    // M2.3 Dynamic ticket pricing engine
     // =====================================================================
 
-    /** Module 4 catches this and falls back to the seat's normal price until M2.3 is built. */
+    /**
+     * Interface method called by Module 4 for every seat when a customer holds seats (Link 2).
+     * Returns the final price only; see getPriceQuote for the full breakdown.
+     */
     @Override
+    @Transactional(readOnly = true)
     public BigDecimal calculateDynamicPrice(int showId, String seatNo, LocalDateTime bookingTime) {
-        throw new UnsupportedOperationException("M2.3 dynamic pricing is not implemented yet.");
+        return getPriceQuote(showId, seatNo, bookingTime).getFinalPrice();
     }
+
+    /**
+     * M2.3 Works out a seat's price at the moment of booking.
+     * Starts from the seat's base price (which already reflects the seat tier: classic or premium),
+     * then multiplies by each rule that applies:
+     *   weekend show +20%, peak-hour show (18:00-22:59) +15%, booked 3+ days ahead -10%.
+     * The result is kept between 70% and 150% of the base price and rounded to the nearest RM 0.50.
+     */
+    @Transactional(readOnly = true)
+    public PriceQuoteResponse getPriceQuote(int showId, String seatNo, LocalDateTime bookingTime) {
+        Show show = getShow(showId);
+        if (seatNo == null || seatNo.isBlank()) {
+            throw HallOperationsException.badRequest("INVALID_SEAT_NO", "seatNo is required.");
+        }
+        String seat = normaliseSeat(seatNo);
+        ShowSeat showSeat = show.getShowSeatList().stream()
+                .filter(s -> s.getSeatNo().equals(seat))
+                .findFirst()
+                .orElseThrow(() -> HallOperationsException.badRequest("INVALID_SEAT_NO",
+                        "Seat " + seat + " does not exist for show " + showId + "."));
+        if (!hasStartTime(show)) {
+            throw HallOperationsException.badRequest("SHOW_NOT_SCHEDULED", "Show " + showId + " has no start time.");
+        }
+
+        LocalDateTime showStart = startOf(show);
+        LocalDateTime bookedAt = bookingTime != null ? bookingTime : LocalDateTime.now(clock);
+        if (!bookedAt.isBefore(showStart)) {
+            throw HallOperationsException.badRequest("SHOW_STARTED",
+                    "Show " + showId + " has already started, so tickets can no longer be priced or sold.");
+        }
+
+        BigDecimal basePrice = BigDecimal.valueOf(showSeat.getPrice()).setScale(2, RoundingMode.HALF_UP);
+        PriceQuoteResponse.PriceQuoteResponseBuilder quote = PriceQuoteResponse.builder()
+                .showId(showId)
+                .seatNo(seat)
+                .seatType(showSeat.getSeatType() == null ? null : showSeat.getSeatType().name())
+                .showStart(showStart)
+                .bookingTime(bookedAt)
+                .basePrice(basePrice)
+                .dynamicPricingEnabled(properties.isDynamicPricingEnabled());
+
+        if (!properties.isDynamicPricingEnabled()) {
+            return quote.finalPrice(basePrice).appliedRules(List.of()).limitApplied(false).build();
+        }
+
+        List<String> rules = new ArrayList<>();
+        BigDecimal price = basePrice;
+
+        DayOfWeek day = showStart.getDayOfWeek();
+        if (day == DayOfWeek.SATURDAY || day == DayOfWeek.SUNDAY) {
+            price = applyPercent(price, properties.getWeekendSurchargePercent());
+            rules.add("Weekend show +" + properties.getWeekendSurchargePercent() + "%");
+        }
+
+        int startHour = showStart.getHour();
+        if (startHour >= properties.getPeakStartHour() && startHour < properties.getPeakEndHour()) {
+            price = applyPercent(price, properties.getPeakSurchargePercent());
+            rules.add("Peak hours (" + properties.getPeakStartHour() + ":00-" + (properties.getPeakEndHour() - 1)
+                    + ":59) +" + properties.getPeakSurchargePercent() + "%");
+        }
+
+        long daysAhead = ChronoUnit.DAYS.between(bookedAt.toLocalDate(), showStart.toLocalDate());
+        if (daysAhead >= properties.getEarlyBirdDaysAhead()) {
+            price = applyPercent(price, -properties.getEarlyBirdDiscountPercent());
+            rules.add("Early bird (" + daysAhead + " days ahead) -" + properties.getEarlyBirdDiscountPercent() + "%");
+        }
+
+        // Round first, then apply the limits, so the rounded price can never fall outside them
+        price = roundToStep(price, RoundingMode.HALF_UP);
+        BigDecimal min = roundToStep(percentOf(basePrice, properties.getMinPricePercent()), RoundingMode.CEILING);
+        BigDecimal max = roundToStep(percentOf(basePrice, properties.getMaxPricePercent()), RoundingMode.FLOOR);
+        boolean limited = false;
+        if (price.compareTo(min) < 0) {
+            price = min;
+            limited = true;
+            rules.add("Minimum price limit (" + properties.getMinPricePercent() + "% of base)");
+        } else if (price.compareTo(max) > 0) {
+            price = max;
+            limited = true;
+            rules.add("Maximum price limit (" + properties.getMaxPricePercent() + "% of base)");
+        }
+
+        return quote.finalPrice(price).appliedRules(rules).limitApplied(limited).build();
+    }
+
+    /** M2.3 The pricing rules currently in force (shown on the demo page and in the report). */
+    public Map<String, Object> getPricingRules() {
+        Map<String, Object> rules = new LinkedHashMap<>();
+        rules.put("dynamicPricingEnabled", properties.isDynamicPricingEnabled());
+        rules.put("weekendSurchargePercent", properties.getWeekendSurchargePercent());
+        rules.put("peakSurchargePercent", properties.getPeakSurchargePercent());
+        rules.put("peakHours", properties.getPeakStartHour() + ":00-" + (properties.getPeakEndHour() - 1) + ":59");
+        rules.put("earlyBirdDaysAhead", properties.getEarlyBirdDaysAhead());
+        rules.put("earlyBirdDiscountPercent", properties.getEarlyBirdDiscountPercent());
+        rules.put("minPricePercent", properties.getMinPricePercent());
+        rules.put("maxPricePercent", properties.getMaxPricePercent());
+        rules.put("roundTo", properties.getRoundTo());
+        rules.put("seatTier", "Applied through each seat's base price (CLASSIC or PREMIUM)");
+        return rules;
+    }
+
+    // =====================================================================
+    // Not built yet (safe placeholders so Module 4 keeps working)
+    // =====================================================================
 
     @Override
     public List<String> detectAffectedBookings(int showId) {
@@ -587,6 +705,27 @@ public class HallOperationsServiceImpl implements HallOperationsService {
 
     private int countState(List<SeatMapResponse.SeatCell> cells, SeatState state) {
         return (int) cells.stream().filter(c -> c.getState() == state).count();
+    }
+
+    /** price x (100 + percent) / 100, e.g. +20 adds 20%, -10 takes off 10%. */
+    private BigDecimal applyPercent(BigDecimal price, int percent) {
+        return price.multiply(BigDecimal.valueOf(100L + percent)).divide(BigDecimal.valueOf(100), 4, RoundingMode.HALF_UP);
+    }
+
+    private BigDecimal percentOf(BigDecimal price, int percent) {
+        return price.multiply(BigDecimal.valueOf(percent)).divide(BigDecimal.valueOf(100), 4, RoundingMode.HALF_UP);
+    }
+
+    /**
+     * Rounds to a multiple of bms.hall.round-to (RM 0.50 by default).
+     * HALF_UP = nearest (38.64 becomes 38.50), CEILING = up, FLOOR = down.
+     */
+    private BigDecimal roundToStep(BigDecimal price, RoundingMode mode) {
+        BigDecimal step = properties.getRoundTo();
+        if (step == null || step.signum() <= 0) {
+            return price.setScale(2, mode);
+        }
+        return price.divide(step, 0, mode).multiply(step).setScale(2, RoundingMode.HALF_UP);
     }
 
     private int resolveBuffer(Integer requested) {

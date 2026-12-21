@@ -6,6 +6,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -47,6 +48,8 @@ public class SeatMapResponse {
         private String seatNo;
         private String seatType;
         private int basePrice;
+        /** M2.3 Dynamic price if booked right now (only for AVAILABLE seats of a show not yet started). */
+        private BigDecimal currentPrice;
         private SeatState state;
         /** Only set for blocked seats. */
         private String blockNote;

@@ -1,5 +1,6 @@
 package com.example.bookmyshow.module2.controller;
 
+import com.example.bookmyshow.module2.dto.PriceQuoteResponse;
 import com.example.bookmyshow.module2.dto.ScheduleCheckResponse;
 import com.example.bookmyshow.module2.dto.ScheduleShowRequest;
 import com.example.bookmyshow.module2.dto.ScheduledShowResponse;
@@ -16,7 +17,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/module2")
@@ -68,5 +71,20 @@ public class HallOperationsController {
     @Operation(summary = "M2.2 Block and unblock history for a show (audit trail), newest first")
     public List<SeatBlock> getSeatBlockHistory(@PathVariable int showId) {
         return hallOperationsService.getSeatBlockHistory(showId);
+    }
+
+    @GetMapping("/pricing/quote")
+    @Operation(summary = "M2.3 Dynamic price for one seat with the rules applied (bookingTime optional, defaults to now)")
+    public PriceQuoteResponse getPriceQuote(
+            @RequestParam int showId,
+            @RequestParam String seatNo,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime bookingTime) {
+        return hallOperationsService.getPriceQuote(showId, seatNo, bookingTime);
+    }
+
+    @GetMapping("/pricing/rules")
+    @Operation(summary = "M2.3 Pricing rules currently in force (weekend, peak hours, early bird, limits, rounding)")
+    public Map<String, Object> getPricingRules() {
+        return hallOperationsService.getPricingRules();
     }
 }
