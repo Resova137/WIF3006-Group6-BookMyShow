@@ -27,6 +27,9 @@ public class HallOperationsProperties {
     /** M2.1 Latest time of day a show may start. */
     private LocalTime lastShowStart = LocalTime.of(23, 30);
 
+    /** M2.5 Hour the hall closes (24 = midnight); opening hours run from openingTime to this hour. */
+    private int closingHour = 24;
+
     // ----- M2.3 Dynamic pricing rules (applied on top of each seat's base price) -----
 
     /** Turn dynamic pricing on or off; when off, every seat costs its base price. */

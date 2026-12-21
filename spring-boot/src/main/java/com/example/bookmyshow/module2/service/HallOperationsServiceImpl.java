@@ -10,6 +10,8 @@ import com.example.bookmyshow.Repository.MovieRepository;
 import com.example.bookmyshow.Repository.TheaterRepository;
 import com.example.bookmyshow.module2.api.HallOperationsService;
 import com.example.bookmyshow.module2.config.HallOperationsProperties;
+import com.example.bookmyshow.module2.dto.HallUtilisationResponse;
+import com.example.bookmyshow.module2.dto.OccupancyResponse;
 import com.example.bookmyshow.module2.dto.PriceQuoteResponse;
 import com.example.bookmyshow.module2.dto.ScheduleCheckResponse;
 import com.example.bookmyshow.module2.dto.SeatBlockRequest;
@@ -78,7 +80,7 @@ import java.util.stream.Collectors;
  *  - M2.2 Interactive seat map with maintenance or VIP seat blocking.
  *  - M2.3 Dynamic ticket pricing engine (weekend, peak hours, early bird, seat tier, price limits).
  *  - M2.4 Show cancellation or rescheduling with affected-booking detection.
- * Still to come: M2.5 occupancy.
+ *  - M2.5 Automated hall occupancy and utilisation calculation.
  */
 @Service
 public class HallOperationsServiceImpl implements HallOperationsService {
@@ -737,12 +739,129 @@ public class HallOperationsServiceImpl implements HallOperationsService {
     }
 
     // =====================================================================
-    // Not built yet (safe placeholders so Module 4 keeps working)
+    // M2.5 Automated hall occupancy and utilisation calculation
     // =====================================================================
 
+    /** Interface method: a show's occupancy as a percentage from 0 to 100 (see getOccupancy). */
     @Override
+    @Transactional(readOnly = true)
     public double calculateHallOccupancyRate(int showId) {
-        throw new UnsupportedOperationException("M2.5 occupancy calculation is not implemented yet.");
+        return getOccupancy(showId).getOccupancyPercent();
+    }
+
+    /**
+     * M2.5 How full a show is: booked seats / sellable seats x 100.
+     * Blocked seats (M2.2) cannot be sold, so they are left out of the sellable total.
+     * Held seats are shown separately and do not count as booked until the customer pays.
+     */
+    @Transactional(readOnly = true)
+    public OccupancyResponse getOccupancy(int showId) {
+        Show show = getShow(showId);
+        String status = statusOf(showId);
+        LocalDateTime now = LocalDateTime.now(clock);
+        List<ShowSeat> seats = show.getShowSeatList();
+        Set<String> blocked = seatBlockRepository.findByShowIdAndActiveTrue(showId).stream()
+                .map(SeatBlock::getSeatNo).collect(Collectors.toSet());
+        Set<String> held = activelyHeldSeats(showId, now);
+
+        int total = seats.size();
+        int booked = (int) seats.stream().filter(seat -> !seat.isAvailable()).count();
+        int blockedCount = (int) seats.stream()
+                .filter(seat -> seat.isAvailable() && blocked.contains(seat.getSeatNo())).count();
+        int heldCount = (int) seats.stream()
+                .filter(seat -> seat.isAvailable() && !blocked.contains(seat.getSeatNo()) && held.contains(seat.getSeatNo()))
+                .count();
+
+        boolean cancelled = ShowChangeType.CANCELLED.name().equals(status);
+        int sellable = cancelled ? 0 : total - blockedCount;
+        double percent = sellable == 0 ? 0.0 : oneDecimal(booked * 100.0 / sellable);
+
+        String level;
+        if (cancelled) {
+            level = "CANCELLED";
+        } else if (sellable > 0 && booked >= sellable) {
+            level = "SOLD_OUT";
+        } else if (percent >= 70) {
+            level = "HIGH";
+        } else if (percent >= 30) {
+            level = "MEDIUM";
+        } else {
+            level = "LOW";
+        }
+
+        BigDecimal revenue = confirmedBookings(showId).stream()
+                .map(BookingOrder::getTotalPaid)
+                .filter(java.util.Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
+
+        return OccupancyResponse.builder()
+                .showId(showId)
+                .movieName(show.getMovie() == null ? null : show.getMovie().getMovieName())
+                .theaterName(show.getTheater() == null ? null : show.getTheater().getName())
+                .startTime(hasStartTime(show) ? startOf(show) : null)
+                .showStatus(status)
+                .totalSeats(total)
+                .blockedSeats(cancelled ? total - booked : blockedCount)
+                .sellableSeats(sellable)
+                .bookedSeats(booked)
+                .heldSeats(cancelled ? 0 : heldCount)
+                .availableSeats(cancelled ? 0 : Math.max(0, sellable - booked - heldCount))
+                .occupancyPercent(percent)
+                .occupancyLevel(level)
+                .confirmedRevenue(revenue)
+                .build();
+    }
+
+    /**
+     * M2.5 How busy a hall is on one day: screening minutes / opening minutes x 100.
+     * Opening hours run from bms.hall.opening-time to bms.hall.closing-hour (09:00-24:00 by default).
+     * Also reports cleaning time, idle time and the average occupancy of the day's shows.
+     */
+    @Transactional(readOnly = true)
+    public HallUtilisationResponse getHallUtilisation(int theaterId, LocalDate date) {
+        Theater theater = getTheater(theaterId);
+        int openMinute = properties.getOpeningTime().toSecondOfDay() / 60;
+        int openingMinutes = Math.max(1, properties.getClosingHour() * 60 - openMinute);
+        int buffer = properties.getDefaultBufferMinutes();
+
+        List<Show> dayShows = hallShowRepository.findByTheater_Id(theaterId).stream()
+                .filter(this::hasStartTime)
+                .filter(s -> startOf(s).toLocalDate().equals(date))
+                .sorted(Comparator.comparing(this::startOf))
+                .toList();
+        List<Show> active = dayShows.stream().filter(this::isActive).toList();
+
+        List<HallUtilisationResponse.ShowLine> lines = active.stream()
+                .map(s -> HallUtilisationResponse.ShowLine.builder()
+                        .showId(s.getId())
+                        .movieName(s.getMovie().getMovieName())
+                        .startTime(startOf(s))
+                        .endTime(startOf(s).plusMinutes(durationOf(s.getMovie())))
+                        .occupancyPercent(getOccupancy(s.getId()).getOccupancyPercent())
+                        .build())
+                .toList();
+
+        int screening = active.stream().mapToInt(s -> durationOf(s.getMovie())).sum();
+        int cleaning = active.size() * buffer;
+        double average = lines.isEmpty() ? 0.0
+                : oneDecimal(lines.stream().mapToDouble(HallUtilisationResponse.ShowLine::getOccupancyPercent).average().orElse(0));
+
+        return HallUtilisationResponse.builder()
+                .theaterId(theater.getId())
+                .theaterName(theater.getName())
+                .date(date)
+                .openingHours(properties.getOpeningTime() + "-" + String.format("%02d:00", properties.getClosingHour()))
+                .openingMinutes(openingMinutes)
+                .showCount(active.size())
+                .cancelledShows(dayShows.size() - active.size())
+                .screeningMinutes(screening)
+                .cleaningMinutes(cleaning)
+                .idleMinutes(Math.max(0, openingMinutes - screening - cleaning))
+                .utilisationPercent(oneDecimal(Math.min(100.0, screening * 100.0 / openingMinutes)))
+                .averageOccupancyPercent(average)
+                .shows(lines)
+                .build();
     }
 
     // =====================================================================
@@ -1016,6 +1135,11 @@ public class HallOperationsServiceImpl implements HallOperationsService {
             return price.setScale(2, mode);
         }
         return price.divide(step, 0, mode).multiply(step).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    /** Rounds to one decimal place, e.g. 33.333 becomes 33.3. */
+    private double oneDecimal(double value) {
+        return BigDecimal.valueOf(value).setScale(1, RoundingMode.HALF_UP).doubleValue();
     }
 
     private int resolveBuffer(Integer requested) {

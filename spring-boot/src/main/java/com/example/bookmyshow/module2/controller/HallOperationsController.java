@@ -1,5 +1,7 @@
 package com.example.bookmyshow.module2.controller;
 
+import com.example.bookmyshow.module2.dto.HallUtilisationResponse;
+import com.example.bookmyshow.module2.dto.OccupancyResponse;
 import com.example.bookmyshow.module2.dto.PriceQuoteResponse;
 import com.example.bookmyshow.module2.dto.ScheduleCheckResponse;
 import com.example.bookmyshow.module2.dto.ScheduleShowRequest;
@@ -114,5 +116,19 @@ public class HallOperationsController {
     @Operation(summary = "M2.4 Cancellation and rescheduling history for a show, newest first")
     public List<ShowChangeLog> getShowChanges(@PathVariable int showId) {
         return hallOperationsService.getShowChanges(showId);
+    }
+
+    @GetMapping("/shows/{showId}/occupancy")
+    @Operation(summary = "M2.5 Show occupancy: booked / sellable seats (blocked seats excluded), level and confirmed revenue")
+    public OccupancyResponse getOccupancy(@PathVariable int showId) {
+        return hallOperationsService.getOccupancy(showId);
+    }
+
+    @GetMapping("/theaters/{theaterId}/utilisation")
+    @Operation(summary = "M2.5 Hall utilisation for a day: screening minutes / opening minutes, plus average occupancy")
+    public HallUtilisationResponse getHallUtilisation(
+            @PathVariable int theaterId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return hallOperationsService.getHallUtilisation(theaterId, date);
     }
 }
