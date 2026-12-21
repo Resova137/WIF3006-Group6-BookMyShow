@@ -3,7 +3,9 @@ package com.group6.bms.module1.internal;
 import com.group6.bms.api.dto.BookingModels.CheckoutReceipt;
 import com.group6.bms.api.dto.BookingModels.ShowInfo;
 import com.group6.bms.api.module1.MovieDiscoveryService;
+import com.group6.bms.api.module3.NotificationAnalyticsService;
 import com.group6.bms.api.module4.BookingLifecycleService;
+import com.group6.bms.api.module5.AuthLoyaltyService;
 import com.group6.bms.module1.internal.Module1Database.Customer;
 import com.group6.bms.module1.internal.Movie.AgeRating;
 import com.group6.bms.module1.internal.Movie.Genre;
@@ -46,7 +48,15 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
 
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC,
             policyOption = ReferencePolicyOption.GREEDY)
+    private volatile NotificationAnalyticsService notifications;
+
+    @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC,
+            policyOption = ReferencePolicyOption.GREEDY)
     private volatile BookingLifecycleService bookings;
+
+    @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC,
+            policyOption = ReferencePolicyOption.GREEDY)
+    private volatile AuthLoyaltyService auth;
 
     @Activate
     protected void activate(Map<String, Object> config) {
@@ -276,8 +286,92 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
     // ---------------------------------------------------------------- M1.4 Send now-showing alerts
 
     @Override
+    public Map<String, Object> sendNowShowingAlerts(Integer staffUserId) {
+        requireStaff(staffUserId);
+        int sent = 0;
+        int stored = 0;
+        int skipped = 0;
+        for (Module1Database.WatchlistEntry entry : database.findWatchlistWithAlertOn()) {
+            Customer customer = findCustomer(entry.userId());
+            Movie movie = findMovie(entry.movieId());
+            if (status(movie) != ReleaseStatus.NOW_SHOWING) {
+                continue;
+            }
+            String message = movie.name() + " is now showing.";
+            // Saved as STORED first. addAlert returns false if this customer was already alerted for this movie.
+            if (checkAge(customer.age(), movie.ageRating()).decision() == AgeDecision.BLOCKED
+                    || !database.addAlert(customer.id(), movie.id(), message, clock.now())) {
+                skipped++;
+            } else if (deliver(customer.id(), message)) {
+                database.markAlertSent(customer.id(), movie.id());
+                sent++;
+            } else {
+                stored++;
+            }
+        }
+
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("sent", sent);
+        response.put("stored", stored);
+        response.put("skipped", skipped);
+        return response;
+    }
+
+    private boolean deliver(int userId, String message) {
+        NotificationAnalyticsService m3 = notifications;
+        if (m3 == null) {
+            System.out.println("[OSGi Module 1] Module 3 unavailable; alert kept as STORED: " + message);
+            return false;
+        }
+        try {
+            m3.dispatchSimulatedNotification(userId, "IN_APP", "NOW_SHOWING", message);
+            return true;
+        } catch (RuntimeException ex) {
+            System.out.println("[OSGi Module 1] Module 3 could not deliver an alert, kept as STORED: " + ex.getMessage());
+            return false;
+        }
+    }
+
+    /** Skips the check until Module 5 exists, then enforces it. */
+    private void requireStaff(Integer userId) {
+        AuthLoyaltyService m5 = auth;
+        if (m5 == null) {
+            System.out.println("[OSGi Module 1] Module 5 unavailable; staff role not checked.");
+            return;
+        }
+        if (userId == null) {
+            throw new IllegalArgumentException("STAFF_ID_REQUIRED: staffUserId is required.");
+        }
+        if (!m5.hasRole(userId, "CINEMA_STAFF") && !m5.hasRole(userId, "ADMIN")) {
+            throw new IllegalStateException("ACCESS_DENIED: User " + userId + " is not cinema staff or an administrator.");
+        }
+    }
+
+    // ---------------------------------------------------------------- Watchlist (supporting CRUD for M1.4)
+
+    @Override
     public Map<String, Object> manageWatchlist(int userId, int movieId, boolean add) {
-        throw new UnsupportedOperationException("M1.4 is not implemented yet.");
+        findCustomer(userId);
+        Movie movie = findMovie(movieId);
+
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("movieId", movieId);
+        response.put("movieName", movie.name());
+        if (add) {
+            // A movie that is already showing has nothing to wait for, so its alert stays off.
+            boolean alertOn = status(movie) == ReleaseStatus.COMING_SOON;
+            if (!database.addToWatchlist(userId, movieId, alertOn, clock.now())) {
+                throw new IllegalStateException("ALREADY_IN_WATCHLIST: This movie is already in the watchlist.");
+            }
+            response.put("action", "ADDED");
+            response.put("alertOn", alertOn);
+        } else {
+            if (!database.removeFromWatchlist(userId, movieId)) {
+                throw new IllegalArgumentException("NOT_IN_WATCHLIST: This movie is not in the watchlist.");
+            }
+            response.put("action", "REMOVED");
+        }
+        return response;
     }
 
     // ---------------------------------------------------------------- M1.5 Validate age eligibility

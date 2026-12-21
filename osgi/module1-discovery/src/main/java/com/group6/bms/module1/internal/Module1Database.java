@@ -96,6 +96,35 @@ final class Module1Database {
         return update("INSERT INTO reviews VALUES (?, ?, ?, ?, ?)", userId, movieId, score, comment, createdAt) == 1;
     }
 
+    // ---------------------------------------------------------------- Watchlist and alerts
+
+    record WatchlistEntry(int userId, int movieId) {
+    }
+
+    List<WatchlistEntry> findWatchlistWithAlertOn() {
+        return query("SELECT user_id, movie_id FROM watchlist WHERE alert_on ORDER BY added_at",
+                rs -> new WatchlistEntry(rs.getInt("user_id"), rs.getInt("movie_id")));
+    }
+
+    /** Returns false if the movie is already in the customer's watchlist. */
+    boolean addToWatchlist(int userId, int movieId, boolean alertOn, LocalDateTime addedAt) {
+        return update("INSERT INTO watchlist VALUES (?, ?, ?, ?)", userId, movieId, alertOn, addedAt) == 1;
+    }
+
+    /** Returns false if the movie was not in the customer's watchlist. */
+    boolean removeFromWatchlist(int userId, int movieId) {
+        return update("DELETE FROM watchlist WHERE user_id = ? AND movie_id = ?", userId, movieId) == 1;
+    }
+
+    /** Returns false if the customer was already alerted for this movie. */
+    boolean addAlert(int userId, int movieId, String message, LocalDateTime createdAt) {
+        return update("INSERT INTO alerts VALUES (?, ?, ?, 'STORED', ?)", userId, movieId, message, createdAt) == 1;
+    }
+
+    void markAlertSent(int userId, int movieId) {
+        update("UPDATE alerts SET status = 'SENT' WHERE user_id = ? AND movie_id = ?", userId, movieId);
+    }
+
     // ---------------------------------------------------------------- SQL helpers
 
     <T> List<T> query(String sql, RowMapper<T> mapper, Object... args) {

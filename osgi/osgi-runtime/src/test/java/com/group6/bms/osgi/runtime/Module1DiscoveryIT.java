@@ -2,7 +2,9 @@ package com.group6.bms.osgi.runtime;
 
 import com.group6.bms.api.dto.BookingModels.SeatHoldDto;
 import com.group6.bms.api.module1.MovieDiscoveryService;
+import com.group6.bms.api.module3.NotificationAnalyticsService;
 import com.group6.bms.api.module4.BookingLifecycleService;
+import com.group6.bms.api.module5.AuthLoyaltyService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -16,6 +18,7 @@ import org.osgi.framework.launch.Framework;
 import org.osgi.framework.launch.FrameworkFactory;
 
 import javax.sql.DataSource;
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -24,6 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.ServiceLoader;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -38,9 +42,11 @@ class Module1DiscoveryIT {
     private static final int CHILD = 3;
     private static final int DUNE = 1;
     private static final int INTERSTELLAR = 2;
+    private static final int STAR_HARBOUR = 3;
     private static final int ORBIT_OF_ASH = 4;
     private static final int THE_QUIET_HOUSE = 5;
     private static final int PAPER_KITES = 7;
+    private static final int COMET_RIDERS = 11;
     private static final int INTERSTELLAR_SHOW = 3;
 
     @TempDir
@@ -199,6 +205,55 @@ class Module1DiscoveryIT {
         }
     }
 
+    // M1.4
+
+    @Test
+    void tcM111_alertIsSentOnlyOnce() throws Exception {
+        AtomicInteger delivered = new AtomicInteger();
+        ctx.registerService(NotificationAnalyticsService.class, standIn(NotificationAnalyticsService.class, () -> {
+            delivered.incrementAndGet();
+            return Map.of();
+        }), null);
+
+        assertEquals(true, module1.manageWatchlist(CUSTOMER, COMET_RIDERS, true).get("alertOn"));
+        assertError("ALREADY_IN_WATCHLIST", () -> module1.manageWatchlist(CUSTOMER, COMET_RIDERS, true));
+        assertEquals(false, module1.manageWatchlist(CUSTOMER, STAR_HARBOUR, true).get("alertOn"), "Already showing");
+        assertAlerts(0, 0, 0);
+
+        setClock(6);
+        assertAlerts(1, 0, 0);
+        assertAlerts(0, 0, 1);
+        module1.manageWatchlist(CUSTOMER, COMET_RIDERS, false);
+        assertError("NOT_IN_WATCHLIST", () -> module1.manageWatchlist(CUSTOMER, COMET_RIDERS, false));
+        assertEquals(1, delivered.get());
+    }
+
+    @Test
+    void tcM112_alertIsStoredWhenModule3IsMissingOrFails() throws Exception {
+        module1.manageWatchlist(CUSTOMER, COMET_RIDERS, true);
+        setClock(6);
+        assertAlerts(0, 1, 0);
+
+        ctx.registerService(NotificationAnalyticsService.class, standIn(NotificationAnalyticsService.class, () -> {
+            throw new IllegalStateException("Module 3 is down");
+        }), null);
+        module1.manageWatchlist(2, COMET_RIDERS, true); // already showing, so nothing to wait for
+        setClock(0);
+        module1.manageWatchlist(CHILD, COMET_RIDERS, true);
+        setClock(6);
+        assertAlerts(0, 1, 1);
+    }
+
+    @Test
+    void alertsNeedStaffRoleOnceModule5IsRunning() {
+        AtomicInteger staff = new AtomicInteger(0);
+        ctx.registerService(AuthLoyaltyService.class, standIn(AuthLoyaltyService.class, () -> staff.get() == 1), null);
+        assertError("STAFF_ID_REQUIRED", () -> module1.sendNowShowingAlerts(null));
+        assertError("ACCESS_DENIED", () -> module1.sendNowShowingAlerts(CUSTOMER));
+        staff.set(1);
+        assertEquals(0, module1.sendNowShowingAlerts(CUSTOMER).get("sent"));
+    }
+
     // M1.5
 
     @Test
@@ -247,6 +302,16 @@ class Module1DiscoveryIT {
     private static void assertError(String errorCode, Executable call) {
         RuntimeException ex = assertThrows(RuntimeException.class, call);
         assertTrue(ex.getMessage().startsWith(errorCode + ": "), "Expected " + errorCode + " but got: " + ex.getMessage());
+    }
+
+    private void assertAlerts(int sent, int stored, int skipped) {
+        assertEquals(Map.of("sent", sent, "stored", stored, "skipped", skipped), module1.sendNowShowingAlerts(null));
+    }
+
+    /** A service whose every method gives the same answer. */
+    private static <T> T standIn(Class<T> type, java.util.function.Supplier<Object> answer) {
+        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, (proxy, method, args) ->
+                method.getDeclaringClass() == Object.class ? method.invoke(answer, args) : answer.get()));
     }
 
     private String book(int userId, int showId, String seat) throws Exception {

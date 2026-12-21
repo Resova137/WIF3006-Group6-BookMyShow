@@ -34,6 +34,9 @@ import java.util.function.Consumer;
                 "osgi.command.function=search",
                 "osgi.command.function=review",
                 "osgi.command.function=recommend",
+                "osgi.command.function=watch",
+                "osgi.command.function=unwatch",
+                "osgi.command.function=alerts",
                 "osgi.command.function=age",
                 "osgi.command.function=clock"
         }
@@ -75,6 +78,7 @@ public class BookMyShowCommands {
     @Activate
     protected void activate() {
         System.out.println("[OSGi Demo CLI] Gogo commands registered under scope 'bms' (bms:status, bms:shows, bms:hold, bms:release, bms:promo, bms:checkout, bms:cancel, bms:demo, bms:reconfig)");
+        System.out.println("[OSGi Demo CLI] Module 1 commands: bms:search, bms:review, bms:recommend, bms:watch, bms:unwatch, bms:alerts, bms:age, bms:clock");
     }
 
     public String status() {
@@ -298,6 +302,28 @@ public class BookMyShowCommands {
                         Boolean.TRUE.equals(m.get("guardianRequired")) ? " | Guardian required" : "");
             }
         });
+    }
+
+    /** M1.4 Save a movie, to be alerted when it starts showing. */
+    public void watch(int userId, int movieId) {
+        module1("M1.4 WATCHLIST", svc -> System.out.println("[M1.4 WATCHLIST] " + svc.manageWatchlist(userId, movieId, true)));
+    }
+
+    public void unwatch(int userId, int movieId) {
+        module1("M1.4 WATCHLIST", svc -> System.out.println("[M1.4 WATCHLIST] " + svc.manageWatchlist(userId, movieId, false)));
+    }
+
+    /** M1.4 Staff check. The staff user ID is only needed once Module 5 is running. */
+    public void alerts() {
+        sendAlerts(null);
+    }
+
+    public void alerts(int staffUserId) {
+        sendAlerts(staffUserId);
+    }
+
+    private void sendAlerts(Integer staffUserId) {
+        module1("M1.4 ALERTS", svc -> System.out.println("[M1.4 ALERTS] " + svc.sendNowShowingAlerts(staffUserId)));
     }
 
     /** M1.5 */
