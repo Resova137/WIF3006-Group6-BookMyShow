@@ -7,7 +7,11 @@ import com.example.bookmyshow.module2.dto.ScheduledShowResponse;
 import com.example.bookmyshow.module2.dto.SeatBlockRequest;
 import com.example.bookmyshow.module2.dto.SeatBlockResponse;
 import com.example.bookmyshow.module2.dto.SeatMapResponse;
+import com.example.bookmyshow.module2.dto.ShowCancelRequest;
+import com.example.bookmyshow.module2.dto.ShowChangeResponse;
+import com.example.bookmyshow.module2.dto.ShowRescheduleRequest;
 import com.example.bookmyshow.module2.model.SeatBlock;
+import com.example.bookmyshow.module2.model.ShowChangeLog;
 import com.example.bookmyshow.module2.service.HallOperationsServiceImpl;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -86,5 +90,29 @@ public class HallOperationsController {
     @Operation(summary = "M2.3 Pricing rules currently in force (weekend, peak hours, early bird, limits, rounding)")
     public Map<String, Object> getPricingRules() {
         return hallOperationsService.getPricingRules();
+    }
+
+    @GetMapping("/shows/{showId}/affected-bookings")
+    @Operation(summary = "M2.4 Booking references of the confirmed bookings for a show")
+    public List<String> detectAffectedBookings(@PathVariable int showId) {
+        return hallOperationsService.detectAffectedBookings(showId);
+    }
+
+    @PostMapping("/shows/{showId}/cancel")
+    @Operation(summary = "M2.4 Cinema cancels a show: frees the hall, fully refunds every booking via Module 4, alerts customers via Module 3")
+    public ShowChangeResponse cancelShow(@PathVariable int showId, @Valid @RequestBody ShowCancelRequest request) {
+        return hallOperationsService.cancelShow(showId, request);
+    }
+
+    @PostMapping("/shows/{showId}/reschedule")
+    @Operation(summary = "M2.4 Cinema moves a show to a new time (clash-checked, ignoring its own old slot) and alerts customers")
+    public ShowChangeResponse rescheduleShow(@PathVariable int showId, @Valid @RequestBody ShowRescheduleRequest request) {
+        return hallOperationsService.rescheduleShow(showId, request);
+    }
+
+    @GetMapping("/shows/{showId}/changes")
+    @Operation(summary = "M2.4 Cancellation and rescheduling history for a show, newest first")
+    public List<ShowChangeLog> getShowChanges(@PathVariable int showId) {
+        return hallOperationsService.getShowChanges(showId);
     }
 }

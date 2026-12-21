@@ -15,22 +15,37 @@ import com.example.bookmyshow.module2.dto.ScheduleCheckResponse;
 import com.example.bookmyshow.module2.dto.SeatBlockRequest;
 import com.example.bookmyshow.module2.dto.SeatBlockResponse;
 import com.example.bookmyshow.module2.dto.SeatMapResponse;
+import com.example.bookmyshow.module2.dto.ShowCancelRequest;
+import com.example.bookmyshow.module2.dto.ShowChangeResponse;
+import com.example.bookmyshow.module2.dto.ShowRescheduleRequest;
 import com.example.bookmyshow.module2.enums.BlockReason;
 import com.example.bookmyshow.module2.enums.SeatState;
+import com.example.bookmyshow.module2.enums.ShowChangeType;
 import com.example.bookmyshow.module2.dto.ScheduleShowRequest;
 import com.example.bookmyshow.module2.dto.ScheduledShowResponse;
 import com.example.bookmyshow.module2.exception.HallOperationsException;
 import com.example.bookmyshow.module2.model.SeatBlock;
+import com.example.bookmyshow.module2.model.ShowChangeLog;
+import com.example.bookmyshow.module2.repository.AffectedBookingRepository;
 import com.example.bookmyshow.module2.repository.HallShowRepository;
 import com.example.bookmyshow.module2.repository.SeatBlockRepository;
+import com.example.bookmyshow.module2.repository.ShowChangeLogRepository;
+import com.example.bookmyshow.module3.api.NotificationAnalyticsService;
+import com.example.bookmyshow.module4.dto.CancelBookingRequest;
+import com.example.bookmyshow.module4.dto.CancelBookingResponse;
+import com.example.bookmyshow.module4.enums.BookingStatus;
 import com.example.bookmyshow.module4.enums.HoldStatus;
+import com.example.bookmyshow.module4.model.BookingOrder;
 import com.example.bookmyshow.module4.repository.SeatHoldRepository;
+import com.example.bookmyshow.module4.service.BookingLifecycleService;
 import com.example.bookmyshow.module5.api.AuthLoyaltyService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -62,7 +77,8 @@ import java.util.stream.Collectors;
  *  - M2.1 Showtime conflict and cleaning-buffer validation per hall.
  *  - M2.2 Interactive seat map with maintenance or VIP seat blocking.
  *  - M2.3 Dynamic ticket pricing engine (weekend, peak hours, early bird, seat tier, price limits).
- * Still to come: M2.4 cancel/reschedule, M2.5 occupancy.
+ *  - M2.4 Show cancellation or rescheduling with affected-booking detection.
+ * Still to come: M2.5 occupancy.
  */
 @Service
 public class HallOperationsServiceImpl implements HallOperationsService {
@@ -73,29 +89,48 @@ public class HallOperationsServiceImpl implements HallOperationsService {
     private final SeatBlockRepository seatBlockRepository;
     /** Module 4's seat holds, read only (to show HELD seats and refuse blocking them). */
     private final SeatHoldRepository seatHoldRepository;
+    private final ShowChangeLogRepository showChangeLogRepository;
+    /** Module 4's bookings, read only (refunds always go through Module 4's own cancel method). */
+    private final AffectedBookingRepository affectedBookingRepository;
     private final TheaterRepository theaterRepository;
     private final MovieRepository movieRepository;
     private final HallOperationsProperties properties;
     private final Clock clock;
     /** Optional link to Module 5 for staff role checks (null while Module 5 is not built). */
     private final ObjectProvider<AuthLoyaltyService> authLoyaltyProvider;
+    /** Optional link to Module 4 for full refunds when the cinema cancels a show (Gap 4). */
+    private final ObjectProvider<BookingLifecycleService> bookingLifecycleProvider;
+    /** Optional link to Module 3 for customer alerts when a show is cancelled or moved (Link 9). */
+    private final ObjectProvider<NotificationAnalyticsService> notificationProvider;
+    /** Used where each step must be saved on its own before the next (cancel and reschedule). */
+    private final TransactionTemplate transactionTemplate;
 
     public HallOperationsServiceImpl(HallShowRepository hallShowRepository,
                                      SeatBlockRepository seatBlockRepository,
                                      SeatHoldRepository seatHoldRepository,
+                                     ShowChangeLogRepository showChangeLogRepository,
+                                     AffectedBookingRepository affectedBookingRepository,
                                      TheaterRepository theaterRepository,
                                      MovieRepository movieRepository,
                                      HallOperationsProperties properties,
                                      Clock clock,
-                                     ObjectProvider<AuthLoyaltyService> authLoyaltyProvider) {
+                                     ObjectProvider<AuthLoyaltyService> authLoyaltyProvider,
+                                     ObjectProvider<BookingLifecycleService> bookingLifecycleProvider,
+                                     ObjectProvider<NotificationAnalyticsService> notificationProvider,
+                                     PlatformTransactionManager transactionManager) {
         this.hallShowRepository = hallShowRepository;
         this.seatBlockRepository = seatBlockRepository;
         this.seatHoldRepository = seatHoldRepository;
+        this.showChangeLogRepository = showChangeLogRepository;
+        this.affectedBookingRepository = affectedBookingRepository;
         this.theaterRepository = theaterRepository;
         this.movieRepository = movieRepository;
         this.properties = properties;
         this.clock = clock;
         this.authLoyaltyProvider = authLoyaltyProvider;
+        this.bookingLifecycleProvider = bookingLifecycleProvider;
+        this.notificationProvider = notificationProvider;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
     // =====================================================================
@@ -211,6 +246,10 @@ public class HallOperationsServiceImpl implements HallOperationsService {
         if (seatNo == null || seatNo.isBlank()) {
             return false;
         }
+        // M2.4: every seat of a cancelled show counts as blocked, so Module 4 refuses new holds
+        if (isCancelled(showId)) {
+            return true;
+        }
         return seatBlockRepository.existsByShowIdAndSeatNoAndActiveTrue(showId, normaliseSeat(seatNo));
     }
 
@@ -258,6 +297,9 @@ public class HallOperationsServiceImpl implements HallOperationsService {
 
         if (request.isBlocked()) {
             BlockReason reason = parseReason(request.getReason());
+            if (isCancelled(showId)) {
+                throw HallOperationsException.badRequest("SHOW_CANCELLED", "Show " + showId + " is cancelled.");
+            }
             if (hasStartTime(show) && !startOf(show).isAfter(now)) {
                 throw HallOperationsException.badRequest("SHOW_STARTED",
                         "Show " + showId + " has already started, so its seats can no longer be blocked.");
@@ -336,7 +378,9 @@ public class HallOperationsServiceImpl implements HallOperationsService {
         Map<String, SeatBlock> blocks = seatBlockRepository.findByShowIdAndActiveTrue(showId).stream()
                 .collect(Collectors.toMap(SeatBlock::getSeatNo, Function.identity(), (a, b) -> a));
         Set<String> held = activelyHeldSeats(showId, now);
-        boolean showOnSale = hasStartTime(show) && now.isBefore(startOf(show));
+        String showStatus = statusOf(showId);
+        boolean showOnSale = hasStartTime(show) && now.isBefore(startOf(show))
+                && !ShowChangeType.CANCELLED.name().equals(showStatus);
 
         List<SeatMapResponse.SeatCell> cells = show.getShowSeatList().stream()
                 .sorted(Comparator.comparingInt((ShowSeat s) -> rowNumber(s.getSeatNo()))
@@ -380,6 +424,7 @@ public class HallOperationsServiceImpl implements HallOperationsService {
                 .movieName(show.getMovie() == null ? null : show.getMovie().getMovieName())
                 .theaterName(show.getTheater() == null ? null : show.getTheater().getName())
                 .startTime(hasStartTime(show) ? startOf(show) : null)
+                .showStatus(showStatus)
                 .totalSeats(cells.size())
                 .availableSeats(countState(cells, SeatState.AVAILABLE))
                 .heldSeats(countState(cells, SeatState.HELD))
@@ -431,6 +476,11 @@ public class HallOperationsServiceImpl implements HallOperationsService {
                         "Seat " + seat + " does not exist for show " + showId + "."));
         if (!hasStartTime(show)) {
             throw HallOperationsException.badRequest("SHOW_NOT_SCHEDULED", "Show " + showId + " has no start time.");
+        }
+
+        if (isCancelled(showId)) {
+            throw HallOperationsException.badRequest("SHOW_CANCELLED",
+                    "Show " + showId + " is cancelled, so its tickets can no longer be priced or sold.");
         }
 
         LocalDateTime showStart = startOf(show);
@@ -511,13 +561,184 @@ public class HallOperationsServiceImpl implements HallOperationsService {
     }
 
     // =====================================================================
-    // Not built yet (safe placeholders so Module 4 keeps working)
+    // M2.4 Show cancellation or rescheduling with affected-booking detection
     // =====================================================================
 
+    /** Interface method: booking references of the confirmed (not cancelled) bookings for a show. */
     @Override
+    @Transactional(readOnly = true)
     public List<String> detectAffectedBookings(int showId) {
-        throw new UnsupportedOperationException("M2.4 affected-booking detection is not implemented yet.");
+        getShow(showId);
+        return confirmedBookings(showId).stream().map(BookingOrder::getBookingReference).toList();
     }
+
+    /**
+     * M2.4 The cinema cancels a show. Steps, each saved before the next:
+     *  1. Check the show exists, is not already cancelled and has not started.
+     *  2. Mark it cancelled, so it frees the hall and Module 4 refuses new holds straight away.
+     *  3. Ask Module 4 to cancel every confirmed booking with a 100% refund (cinemaInitiated = true).
+     *  4. Alert each affected customer through Module 3 (skipped and logged if Module 3 is missing).
+     */
+    public ShowChangeResponse cancelShow(int showId, ShowCancelRequest request) {
+        requireStaff(request.getRequestedByUserId());
+        String reason = request.getReason() == null ? "" : request.getReason().trim();
+        if (reason.isEmpty()) {
+            throw HallOperationsException.badRequest("INVALID_REQUEST", "reason is required.");
+        }
+
+        // Steps 1 and 2
+        ShowChangeLog changeLog = transactionTemplate.execute(status -> {
+            Show show = getShow(showId);
+            ensureChangeable(show);
+            return showChangeLogRepository.save(ShowChangeLog.builder()
+                    .showId(showId)
+                    .changeType(ShowChangeType.CANCELLED)
+                    .oldStartTime(startOf(show))
+                    .reason(reason)
+                    .requestedByUserId(request.getRequestedByUserId())
+                    .changedAt(LocalDateTime.now(clock))
+                    .build());
+        });
+        String movieName = movieNameOf(showId);
+        List<BookingOrder> affected = readAffected(showId);
+
+        // Step 3: refunds through Module 4, one booking at a time so one failure does not undo the others
+        List<ShowChangeResponse.RefundLine> refunds = new ArrayList<>();
+        List<String> failures = new ArrayList<>();
+        BookingLifecycleService m4 = bookingLifecycleProvider.getIfAvailable();
+        for (BookingOrder booking : affected) {
+            if (m4 == null) {
+                failures.add(booking.getBookingReference() + ": Module 4 unavailable, refund not issued");
+                continue;
+            }
+            try {
+                CancelBookingResponse cancelled = m4.cancelBooking(booking.getBookingReference(),
+                        CancelBookingRequest.builder()
+                                .reason("Show cancelled by cinema: " + reason)
+                                .cinemaInitiated(true)
+                                .build());
+                refunds.add(ShowChangeResponse.RefundLine.builder()
+                        .bookingReference(cancelled.getBookingReference())
+                        .refundPercent(cancelled.getRefundPercent())
+                        .refundAmount(cancelled.getRefundAmount())
+                        .build());
+            } catch (RuntimeException ex) {
+                log.warn("[Module 2] Refund failed for booking {} of cancelled show {}: {}",
+                        booking.getBookingReference(), showId, ex.getMessage());
+                failures.add(booking.getBookingReference() + ": " + ex.getMessage());
+            }
+        }
+
+        // Step 4: customer alerts, only after the cancellation and refunds are saved
+        int[] alerts = notifyCustomers(affected, "SHOW_CANCELLED",
+                "Your booking for " + movieName + " on " + changeLog.getOldStartTime()
+                        + " has been cancelled by the cinema (" + reason + "). A full refund has been issued.");
+
+        transactionTemplate.executeWithoutResult(status -> {
+            changeLog.setAffectedBookings(affected.size());
+            changeLog.setRefundsIssued(refunds.size());
+            changeLog.setRefundFailures(failures.size());
+            changeLog.setNotificationsSent(alerts[0]);
+            showChangeLogRepository.save(changeLog);
+        });
+        log.info("[Module 2] Cancelled show {}: {} booking(s), {} refund(s), {} failure(s).",
+                showId, affected.size(), refunds.size(), failures.size());
+
+        return ShowChangeResponse.builder()
+                .showId(showId)
+                .changeType(ShowChangeType.CANCELLED.name())
+                .movieName(movieName)
+                .oldStartTime(changeLog.getOldStartTime())
+                .reason(reason)
+                .affectedBookings(affected.stream().map(BookingOrder::getBookingReference).toList())
+                .refunds(refunds)
+                .refundFailures(failures)
+                .notificationsSent(alerts[0])
+                .notificationsSkipped(alerts[1])
+                .message("Show cancelled. " + refunds.size() + " of " + affected.size()
+                        + " booking(s) fully refunded." + (failures.isEmpty() ? "" : " Some refunds need follow-up."))
+                .build();
+    }
+
+    /**
+     * M2.4 The cinema moves a show to a new time.
+     * The new time must be valid (future, within opening hours, different from now) and must not clash with
+     * another show in the hall (the show's own old slot is ignored). Customers keep their seats and are alerted.
+     */
+    public ShowChangeResponse rescheduleShow(int showId, ShowRescheduleRequest request) {
+        requireStaff(request.getRequestedByUserId());
+        LocalDateTime newStart = request.getNewStartTime() == null ? null
+                : request.getNewStartTime().withSecond(0).withNano(0);
+        String reason = request.getReason() == null || request.getReason().isBlank() ? null : request.getReason().trim();
+
+        ShowChangeLog changeLog = transactionTemplate.execute(status -> {
+            Show show = getShow(showId);
+            ensureChangeable(show);
+            validateStartTime(newStart);
+            LocalDateTime oldStart = startOf(show);
+            if (newStart.equals(oldStart)) {
+                throw HallOperationsException.badRequest("SAME_TIME", "The new start time is the same as the current one.");
+            }
+            ScheduleCheckResponse check = evaluate(show.getTheater(), show.getMovie(), newStart,
+                    resolveBuffer(request.getBufferMinutes()), showId);
+            if (check.isConflict()) {
+                throw HallOperationsException.conflict("SCHEDULING_CONFLICT", check.getMessage());
+            }
+            show.setDate(toDate(newStart.toLocalDate()));
+            show.setTime(newStart.toLocalTime());
+            hallShowRepository.save(show);
+            return showChangeLogRepository.save(ShowChangeLog.builder()
+                    .showId(showId)
+                    .changeType(ShowChangeType.RESCHEDULED)
+                    .oldStartTime(oldStart)
+                    .newStartTime(newStart)
+                    .reason(reason)
+                    .requestedByUserId(request.getRequestedByUserId())
+                    .changedAt(LocalDateTime.now(clock))
+                    .build());
+        });
+        String movieName = movieNameOf(showId);
+        List<BookingOrder> affected = readAffected(showId);
+
+        int[] alerts = notifyCustomers(affected, "SHOW_RESCHEDULED",
+                "Your booking for " + movieName + " has moved from " + changeLog.getOldStartTime() + " to "
+                        + newStart + (reason == null ? "." : " (" + reason + ")."));
+
+        transactionTemplate.executeWithoutResult(status -> {
+            changeLog.setAffectedBookings(affected.size());
+            changeLog.setNotificationsSent(alerts[0]);
+            showChangeLogRepository.save(changeLog);
+        });
+        log.info("[Module 2] Rescheduled show {} from {} to {} ({} booking(s) affected).",
+                showId, changeLog.getOldStartTime(), newStart, affected.size());
+
+        return ShowChangeResponse.builder()
+                .showId(showId)
+                .changeType(ShowChangeType.RESCHEDULED.name())
+                .movieName(movieName)
+                .oldStartTime(changeLog.getOldStartTime())
+                .newStartTime(newStart)
+                .reason(reason)
+                .affectedBookings(affected.stream().map(BookingOrder::getBookingReference).toList())
+                .refunds(List.of())
+                .refundFailures(List.of())
+                .notificationsSent(alerts[0])
+                .notificationsSkipped(alerts[1])
+                .message("Show moved to " + newStart + ". " + affected.size()
+                        + " booking(s) keep their seats and have been alerted.")
+                .build();
+    }
+
+    /** M2.4 Cancellation and rescheduling history for a show, newest first. */
+    @Transactional(readOnly = true)
+    public List<ShowChangeLog> getShowChanges(int showId) {
+        getShow(showId);
+        return showChangeLogRepository.findByShowIdOrderByChangedAtDesc(showId);
+    }
+
+    // =====================================================================
+    // Not built yet (safe placeholders so Module 4 keeps working)
+    // =====================================================================
 
     @Override
     public double calculateHallOccupancyRate(int showId) {
@@ -586,9 +807,9 @@ public class HallOperationsServiceImpl implements HallOperationsService {
                 .min(Comparator.comparing(this::startOf));
     }
 
-    /** Placeholder: every show counts as active until M2.4 adds cancelled shows. */
+    /** A cancelled show (M2.4) no longer occupies the hall. */
     private boolean isActive(Show show) {
-        return true;
+        return !isCancelled(show.getId());
     }
 
     /** Module 5 role check: only cinema staff or admins may schedule shows (skipped if Module 5 is missing). */
@@ -642,6 +863,75 @@ public class HallOperationsServiceImpl implements HallOperationsService {
             throw HallOperationsException.badRequest("INVALID_PRICE",
                     "premiumPrice cannot be lower than classicPrice.");
         }
+    }
+
+    /** A show can only be cancelled or moved if it is not cancelled already and has not started. */
+    private void ensureChangeable(Show show) {
+        if (isCancelled(show.getId())) {
+            throw HallOperationsException.conflict("SHOW_ALREADY_CANCELLED", "Show " + show.getId() + " is already cancelled.");
+        }
+        if (!hasStartTime(show)) {
+            throw HallOperationsException.badRequest("SHOW_NOT_SCHEDULED", "Show " + show.getId() + " has no start time.");
+        }
+        if (!startOf(show).isAfter(LocalDateTime.now(clock))) {
+            throw HallOperationsException.badRequest("SHOW_STARTED",
+                    "Show " + show.getId() + " has already started, so it can no longer be cancelled or moved.");
+        }
+    }
+
+    private boolean isCancelled(int showId) {
+        return showChangeLogRepository.existsByShowIdAndChangeType(showId, ShowChangeType.CANCELLED);
+    }
+
+    /** SCHEDULED, RESCHEDULED or CANCELLED. */
+    private String statusOf(int showId) {
+        if (isCancelled(showId)) {
+            return ShowChangeType.CANCELLED.name();
+        }
+        return showChangeLogRepository.existsByShowIdAndChangeType(showId, ShowChangeType.RESCHEDULED)
+                ? ShowChangeType.RESCHEDULED.name()
+                : "SCHEDULED";
+    }
+
+    private List<BookingOrder> confirmedBookings(int showId) {
+        return affectedBookingRepository.findByShowIdAndStatusOrderByCreatedAtAsc(showId, BookingStatus.CONFIRMED);
+    }
+
+    private List<BookingOrder> readAffected(int showId) {
+        List<BookingOrder> list = transactionTemplate.execute(status -> confirmedBookings(showId));
+        return list == null ? List.of() : list;
+    }
+
+    private String movieNameOf(int showId) {
+        return transactionTemplate.execute(status -> {
+            Show show = getShow(showId);
+            return show.getMovie() == null ? "your movie" : show.getMovie().getMovieName();
+        });
+    }
+
+    /**
+     * Sends one simulated alert per affected customer through Module 3.
+     * Returns {sent, skipped}; a missing Module 3 or a failed alert never undoes the change (group rule 2).
+     */
+    private int[] notifyCustomers(List<BookingOrder> affected, String eventType, String message) {
+        List<Integer> userIds = affected.stream().map(BookingOrder::getUserId).distinct().toList();
+        NotificationAnalyticsService m3 = notificationProvider.getIfAvailable();
+        if (m3 == null) {
+            if (!userIds.isEmpty()) {
+                log.info("[Module 2] Module 3 unavailable; {} alert(s) not sent: {}", userIds.size(), message);
+            }
+            return new int[]{0, userIds.size()};
+        }
+        int sent = 0;
+        for (Integer userId : userIds) {
+            try {
+                m3.dispatchSimulatedNotification(userId, "EMAIL", eventType, message);
+                sent++;
+            } catch (RuntimeException ex) {
+                log.warn("[Module 2] Alert to user {} failed: {}", userId, ex.getMessage());
+            }
+        }
+        return new int[]{sent, userIds.size() - sent};
     }
 
     private Show getShow(int showId) {
@@ -780,6 +1070,7 @@ public class HallOperationsServiceImpl implements HallOperationsService {
                 .durationMinutes(duration)
                 .bufferMinutes(buffer)
                 .seatCount(show.getShowSeatList() == null ? 0 : show.getShowSeatList().size())
+                .status(statusOf(show.getId()))
                 .build();
     }
 }

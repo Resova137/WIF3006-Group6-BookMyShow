@@ -32,6 +32,8 @@ public class ScheduledShowResponse {
     private int durationMinutes;
     private int bufferMinutes;
     private int seatCount;
+    /** M2.4 SCHEDULED, RESCHEDULED or CANCELLED. */
+    private String status;
 
     private String message;
 }

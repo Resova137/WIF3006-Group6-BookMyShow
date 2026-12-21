@@ -21,6 +21,8 @@ public class SeatMapResponse {
     private String movieName;
     private String theaterName;
     private LocalDateTime startTime;
+    /** M2.4 SCHEDULED, RESCHEDULED or CANCELLED. */
+    private String showStatus;
 
     private int totalSeats;
     private int availableSeats;
