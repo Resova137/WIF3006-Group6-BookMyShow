@@ -122,11 +122,11 @@ class Module4Module2LiveIntegrationTest {
         LocalDateTime start = LocalDate.now(clock).plusDays(5).atTime(14, 0);
         int showId = scheduleShow(start);
 
-        // 1. Customer acquires an active seat hold through Module 4
+        // 1. Customer acquires an active multi-seat hold through Module 4
         SeatHoldResponse hold = bookingService.createSeatHold(SeatHoldRequest.builder()
                 .userId(1)
                 .showId(showId)
-                .seatNumbers(List.of("1A"))
+                .seatNumbers(List.of("1A", "1B"))
                 .build());
         long bookingsBefore = bookingOrderRepository.count();
 
@@ -150,11 +150,13 @@ class Module4Module2LiveIntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode").value("SEAT_BLOCKED"));
 
-        // 4. Confirm no booking order was persisted and seat 1A was not marked booked
+        // 4. Confirm no booking order was persisted and neither seat 1A nor 1B was marked booked
         assertThat(bookingOrderRepository.count()).isEqualTo(bookingsBefore);
-        ShowSeat seat1A = showSeatRepository.findByShowIdOrderBySeatNoAsc(showId).stream()
-                .filter(s -> s.getSeatNo().equals("1A")).findFirst().orElseThrow();
-        assertThat(seat1A.isAvailable()).isTrue();
+        List<ShowSeat> showSeats = showSeatRepository.findByShowIdOrderBySeatNoAsc(showId);
+        for (String seatNo : List.of("1A", "1B")) {
+            ShowSeat seat = showSeats.stream().filter(s -> s.getSeatNo().equals(seatNo)).findFirst().orElseThrow();
+            assertThat(seat.isAvailable()).isTrue();
+        }
     }
 
     @Test
