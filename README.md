@@ -12,10 +12,10 @@ This repository contains Group 6's dual component-model implementation of **Book
 
 | Module | Owner (Matric No.) | GitHub | Branch | 5 Approved Non-CRUD Use Cases | Current Status |
 | --- | --- | --- | --- | --- | --- |
-| **Module 1** | Abdul Hafiz Bin Abdul Rahim (`22001157`) | `@Hbdvddndl` | `feature/module-1` | Multi-criteria search, verified reviews & weighted rating, recommendations, watchlist alerts, age-rating (`U/P12/16/18`) validation | Pure interface slot ready |
-| **Module 2** | Elysia Yung Shi Xi (`23004935`) | `@elysiayunggg` | `feature/module-2` | Showtime conflict & cleaning buffer, interactive seat map blocking, dynamic pricing, cancellation/rescheduling impact, hall utilisation | **Spring Boot implemented & tested (M2.1–M2.5, demo page `/module2.html`, Hall 2 demo data)**; OSGi bundle `module2-hall` pending |
+| **Module 1** | Abdul Hafiz Bin Abdul Rahim (`22001157`) | `@Hbdvddndl` | `feature/module-1` | Multi-criteria search, verified reviews & weighted rating, recommendations, watchlist alerts, age-rating (`U/P12/16/18`) validation | **Spring Boot implemented & merged to `main` (PR #1, M1.1–M1.5, 21/21 tests)**; OSGi bundle `module1-discovery` pending |
+| **Module 2** | Elysia Yung Shi Xi (`23004935`) | `@elysiayunggg` | `feature/module-2` | Showtime conflict & cleaning buffer, interactive seat map blocking, dynamic pricing, cancellation/rescheduling impact, hall utilisation | **Spring Boot implemented & merged to `main` (PR #2, M2.1–M2.5, demo page `/module2.html`, 30/30 tests)**; OSGi bundle `module2-hall` pending |
 | **Module 3** | Lim Qian Hui (`22091617`) | `@qianhui04` | `feature/module-3` | Pluggable simulated notification dispatcher, sold-out waitlist & auto-alert, box-office analytics, demand/cancellation trends, CSV/PDF export | Pure interface slot ready |
-| **Module 4** | **Niu Bingkun (`22090512`, Leader)** | `@Resova137` | `main` | **M4.1** Timed seat hold & concurrency guard, **M4.2** Promo engine, **M4.3** Simulated checkout (`CARD/FPX/EWALLET`, optional `pointsToRedeem`) & offline ZXing QR, **M4.4** Tiered refund (`80%/50%/0%` or `100%` cinema-initiated) & seat release, **M4.5** F&B combo bundling (`ShowSeat.isFoodAttached`) | **Implemented & verified (Spring Boot + OSGi, incl. optional M1/M2/M3/M5 hooks)** |
+| **Module 4** | **Niu Bingkun (`22090512`, Leader)** | `@Resova137` | `main` | **M4.1** Timed seat hold & concurrency guard, **M4.2** Promo engine, **M4.3** Simulated checkout (`CARD/FPX/EWALLET`, optional `pointsToRedeem`) & offline ZXing QR, **M4.4** Tiered refund (`80%/50%/0%` or `100%` cinema-initiated) & seat release, **M4.5** F&B combo bundling (`ShowSeat.isFoodAttached`) | **Implemented & verified on `main` (Spring Boot + OSGi, 17/17 M4 SB + 5/5 OSGi tests, incl. live M1/M2 integration & optional M3/M5 hooks)** |
 | **Module 5** | Sanchay A/L Ravindran (`24004588`) | `@SanchayCodes05` | `feature/module-5` | Registration & hashed JWT login, RBAC (`Admin/Cinema Staff/Customer`), loyalty accrual & tier upgrade, points redemption, account deactivation & audit log | Pure interface slot ready |
 
 ---
@@ -27,9 +27,13 @@ WIF3006-Group6-BookMyShow/
 ├── spring-boot/                  # Spring Boot 3.1.12 (Java 17 bytecode, Maven Wrapper 3.9.9, H2 default / optional MySQL)
 │   ├── src/main/java/com/example/bookmyshow/
 │   │   ├── Controllers/ Models/ Repository/ Services/   # Preserved & bug-fixed upstream BookMyShow (11 endpoints)
-│   │   ├── module{1,2,3,5}/api/                         # Clean pure Java interfaces for teammates (no empty stubs)
-│   │   └── module4/                                     # Complete Module 4 implementation (M4.1–M4.5)
-│   └── src/main/resources/static/index.html             # Self-contained offline-capable live demo Web UI
+│   │   ├── module1/                                     # Complete Module 1 Spring Boot implementation (M1.1–M1.5)
+│   │   ├── module2/                                     # Complete Module 2 Spring Boot implementation (M2.1–M2.5)
+│   │   ├── module{3,5}/api/                             # Clean pure Java interfaces for unmerged modules (no empty stubs)
+│   │   └── module4/                                     # Complete Module 4 Spring Boot implementation (M4.1–M4.5)
+│   └── src/main/resources/static/
+│       ├── index.html                                   # Self-contained offline-capable Module 4 demo Web UI
+│       └── module2.html                                 # Interactive Module 2 Hall Operations & Pricing demo Web UI
 ├── osgi/                         # Apache Felix OSGi R8 multi-bundle Maven project (Java 17 bytecode)
 │   ├── bookmyshow-api/           # Exported service contracts & DTOs (BSN: com.group6.bms.osgi.api)
 │   ├── module4-booking/          # Private-Package DS provider + H2 JdbcDataSource + ConfigAdmin (BSN: com.group6.bms.osgi.module4-booking)
@@ -53,14 +57,15 @@ Prerequisites: **JDK 17 or JDK 21** (Maven Wrapper `.\mvnw.cmd` / `./mvnw` downl
 ```powershell
 cd spring-boot
 
-# Run full automated test suite (upstream 11 endpoints + Module 4 concurrency/unit/integration + UAT-03)
-.\mvnw.cmd test
+# Run full automated test suite (70/70 tests: 2 upstream/context + 21 M1 + 30 M2 + 17 M4/cross-module/UAT-03)
+.\mvnw.cmd clean test
 
 # Start application on http://localhost:8080 (embedded H2 in MySQL compatibility mode)
 .\mvnw.cmd spring-boot:run
 ```
 
-- **Live Demo Web UI:** `http://localhost:8080/`
+- **Module 4 Live Demo Web UI:** `http://localhost:8080/`
+- **Module 2 Hall Operations Demo Web UI:** `http://localhost:8080/module2.html`
 - **Swagger OpenAPI UI:** `http://localhost:8080/swagger-ui/index.html`
 - **H2 Web Console:** `http://localhost:8080/h2-console` (JDBC URL: `jdbc:h2:mem:bmsdb`, user: `sa`, blank password)
 - **Optional MySQL profile:** `.\mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=mysql`
@@ -70,8 +75,8 @@ cd spring-boot
 ```powershell
 cd osgi
 
-# Build all OSGi bundles, stage Felix distribution and run embedded FelixContainerIT (Bundle.ACTIVE + hot-plug + ConfigAdmin + UAT-03)
-.\mvnw.cmd verify
+# Build all OSGi bundles, stage Felix distribution and run embedded FelixContainerIT (5/5 IT: Bundle.ACTIVE + hot-plug + ConfigAdmin + UAT-03)
+.\mvnw.cmd clean verify
 
 # Launch interactive Apache Felix Gogo shell
 .\osgi-runtime\run-felix.ps1

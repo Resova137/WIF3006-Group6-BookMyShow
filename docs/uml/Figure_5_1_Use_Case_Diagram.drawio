@@ -1,193 +1,265 @@
-<mxfile host="app.diagrams.net" modified="2026-12-12T02:15:00.000Z" agent="WIF3006-Group6" version="24.7.17">
+<mxfile host="app.diagrams.net" modified="2026-12-22T16:15:00.000Z" agent="WIF3006-Group6" version="24.7.17">
   <diagram id="fig51-usecase" name="Figure 5.1 Use Case Diagram">
-    <mxGraphModel dx="1280" dy="910" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1260" pageHeight="895" math="0" shadow="0" background="#FFFFFF">
+    <mxGraphModel dx="1340" dy="940" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1320" pageHeight="920" math="0" shadow="0" background="#FFFFFF">
       <root>
         <mxCell id="0"/>
         <mxCell id="1" parent="0"/>
 
         <!-- System Boundary -->
         <mxCell id="sys_bound" value="BookMyShow Extended System (25 Approved Non-CRUD Use Cases)" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=center;fontFamily=Arial;fontSize=15;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=2;spacingTop=8;" vertex="1" parent="1">
-          <mxGeometry x="190" y="15" width="865" height="865" as="geometry"/>
+          <mxGeometry x="185" y="16" width="915" height="888" as="geometry"/>
         </mxCell>
 
-        <!-- Primary Actors (Left) -->
+        <!-- Primary Actor (Left) -->
         <mxCell id="actor_customer" value="Customer" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fontFamily=Arial;fontSize=13;fontStyle=1;strokeColor=#000000;fillColor=#FFFFFF;strokeWidth=1.5;" vertex="1" parent="1">
-          <mxGeometry x="55" y="210" width="42" height="84" as="geometry"/>
+          <mxGeometry x="48" y="385" width="42" height="84" as="geometry"/>
         </mxCell>
 
-        <mxCell id="actor_admin" value="Cinema Staff /&#xa;Administrator" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fontFamily=Arial;fontSize=13;fontStyle=1;strokeColor=#000000;fillColor=#FFFFFF;strokeWidth=1.5;" vertex="1" parent="1">
-          <mxGeometry x="55" y="610" width="42" height="84" as="geometry"/>
+        <!-- Actors (Right: Cinema Staff, Secondary Gateway, Administrator) -->
+        <mxCell id="actor_staff" value="Cinema Staff" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fontFamily=Arial;fontSize=13;fontStyle=1;strokeColor=#000000;fillColor=#FFFFFF;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1178" y="175" width="42" height="84" as="geometry"/>
         </mxCell>
 
-        <!-- Secondary Actor (Right) -->
-        <mxCell id="actor_gateway" value="«secondary»&#xa;Simulated Payment&#xa;&amp; Notification&#xa;Gateway" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fontFamily=Arial;fontSize=12;fontStyle=1;strokeColor=#000000;fillColor=#FFFFFF;strokeWidth=1.5;" vertex="1" parent="1">
-          <mxGeometry x="1130" y="400" width="42" height="84" as="geometry"/>
+        <mxCell id="actor_gateway" value="«secondary»&#xa;Simulated Payment&#xa;&amp; Notification&#xa;Gateway" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fontFamily=Arial;fontSize=11.5;fontStyle=1;strokeColor=#000000;fillColor=#FFFFFF;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1178" y="405" width="42" height="84" as="geometry"/>
         </mxCell>
 
-        <!-- MODULE 1 Package Frame (Top Left) -->
-        <mxCell id="pkg_m1" value="Module 1: Movie Discovery, Ratings &amp; Watchlist (Abdul Hafiz)" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;fontFamily=Arial;fontSize=11.5;fontStyle=1;dashed=1;dashPattern=6 4;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;spacingLeft=8;spacingTop=5;" vertex="1" parent="1">
-          <mxGeometry x="215" y="64" width="380" height="226" as="geometry"/>
+        <mxCell id="actor_admin" value="Administrator" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fontFamily=Arial;fontSize=13;fontStyle=1;strokeColor=#000000;fillColor=#FFFFFF;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1178" y="680" width="42" height="84" as="geometry"/>
+        </mxCell>
+
+        <!-- MODULE 1 UML Package (Top Left) -->
+        <mxCell id="pkg_m1_tab" value="Module 1: Discovery &amp; Ratings (Abdul Hafiz)" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=11;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.3;spacingLeft=8;" vertex="1" parent="1">
+          <mxGeometry x="215" y="56" width="295" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="pkg_m1_body" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.3;" vertex="1" parent="1">
+          <mxGeometry x="215" y="80" width="395" height="206" as="geometry"/>
         </mxCell>
         <mxCell id="uc_m1_1" value="M1.1 Multi-Criteria&#xa;Movie Search &amp; Filter" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;" vertex="1" parent="1">
-          <mxGeometry x="230" y="94" width="165" height="48" as="geometry"/>
+          <mxGeometry x="228" y="92" width="174" height="48" as="geometry"/>
         </mxCell>
         <mxCell id="uc_m1_2" value="M1.2 Verified Reviews &amp;&#xa;Weighted Rating" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;" vertex="1" parent="1">
-          <mxGeometry x="415" y="94" width="165" height="48" as="geometry"/>
+          <mxGeometry x="420" y="92" width="176" height="48" as="geometry"/>
         </mxCell>
         <mxCell id="uc_m1_3" value="M1.3 Content-Based&#xa;Recommendation" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;" vertex="1" parent="1">
-          <mxGeometry x="230" y="152" width="165" height="48" as="geometry"/>
+          <mxGeometry x="228" y="150" width="174" height="48" as="geometry"/>
         </mxCell>
         <mxCell id="uc_m1_4" value="M1.4 Personal Watchlist&#xa;&amp; Release Alerts" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;" vertex="1" parent="1">
-          <mxGeometry x="415" y="152" width="165" height="48" as="geometry"/>
+          <mxGeometry x="420" y="150" width="176" height="48" as="geometry"/>
         </mxCell>
         <mxCell id="uc_m1_5" value="M1.5 Age-Rating (U/P12/16/18)&#xa;Eligibility Validation" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;" vertex="1" parent="1">
-          <mxGeometry x="305" y="218" width="200" height="52" as="geometry"/>
+          <mxGeometry x="302" y="218" width="218" height="52" as="geometry"/>
         </mxCell>
 
-        <!-- MODULE 4 Package Frame (Middle Left — Implemented) -->
-        <mxCell id="pkg_m4" value="Module 4: Booking, Checkout &amp; Concessions (Niu Bingkun)" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;fontFamily=Arial;fontSize=11.5;fontStyle=1;dashed=0;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.8;spacingLeft=8;spacingTop=5;" vertex="1" parent="1">
-          <mxGeometry x="215" y="322" width="380" height="273" as="geometry"/>
+        <!-- MODULE 4 UML Package (Middle Left — Emphasised) -->
+        <mxCell id="pkg_m4_tab" value="Module 4: Booking &amp; Checkout (Niu Bingkun)" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=11;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.8;spacingLeft=8;" vertex="1" parent="1">
+          <mxGeometry x="215" y="318" width="300" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="pkg_m4_body" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.8;" vertex="1" parent="1">
+          <mxGeometry x="215" y="342" width="395" height="246" as="geometry"/>
         </mxCell>
         <mxCell id="uc_m4_1" value="M4.1 Timed Seat Hold,&#xa;Auto-Expiry &amp; Lock Guard" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;" vertex="1" parent="1">
-          <mxGeometry x="232" y="354" width="168" height="52" as="geometry"/>
+          <mxGeometry x="228" y="356" width="178" height="52" as="geometry"/>
         </mxCell>
         <mxCell id="uc_m4_2" value="M4.2 Promo Code &amp;&#xa;Voucher Validation" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;" vertex="1" parent="1">
-          <mxGeometry x="415" y="354" width="165" height="52" as="geometry"/>
+          <mxGeometry x="422" y="356" width="174" height="52" as="geometry"/>
         </mxCell>
         <mxCell id="uc_m4_3" value="M4.3 Simulated Checkout&#xa;&amp; Offline QR E-Ticket" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;" vertex="1" parent="1">
-          <mxGeometry x="310" y="446" width="190" height="54" as="geometry"/>
+          <mxGeometry x="312" y="444" width="192" height="52" as="geometry"/>
         </mxCell>
         <mxCell id="uc_m4_5" value="M4.5 F&amp;B Combo Add-On&#xa;Bundling (isFoodAttached)" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;" vertex="1" parent="1">
-          <mxGeometry x="230" y="528" width="172" height="52" as="geometry"/>
+          <mxGeometry x="228" y="522" width="178" height="52" as="geometry"/>
         </mxCell>
         <mxCell id="uc_m4_4" value="M4.4 Tiered Refund&#xa;Cancellation &amp; Seat Release" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;" vertex="1" parent="1">
-          <mxGeometry x="415" y="528" width="168" height="52" as="geometry"/>
+          <mxGeometry x="420" y="522" width="178" height="52" as="geometry"/>
         </mxCell>
 
-        <!-- MODULE 5 Package Frame (Bottom Left) -->
-        <mxCell id="pkg_m5" value="Module 5: User Auth, RBAC &amp; Loyalty Membership (Sanchay)" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;fontFamily=Arial;fontSize=11.5;fontStyle=1;dashed=1;dashPattern=6 4;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;spacingLeft=8;spacingTop=5;" vertex="1" parent="1">
-          <mxGeometry x="215" y="615" width="380" height="232" as="geometry"/>
+        <!-- MODULE 5 UML Package (Bottom Left — Customer UCs Left, Admin UCs Right) -->
+        <mxCell id="pkg_m5_tab" value="Module 5: Auth, RBAC &amp; Loyalty (Sanchay)" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=11;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.3;spacingLeft=8;" vertex="1" parent="1">
+          <mxGeometry x="215" y="624" width="295" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="pkg_m5_body" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.3;" vertex="1" parent="1">
+          <mxGeometry x="215" y="648" width="395" height="218" as="geometry"/>
         </mxCell>
         <mxCell id="uc_m5_1" value="M5.1 Registration &amp;&#xa;Hashed JWT Login" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;" vertex="1" parent="1">
-          <mxGeometry x="230" y="646" width="165" height="48" as="geometry"/>
+          <mxGeometry x="228" y="662" width="174" height="50" as="geometry"/>
         </mxCell>
         <mxCell id="uc_m5_3" value="M5.3 Loyalty Points&#xa;Accrual &amp; Tier Upgrade" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;" vertex="1" parent="1">
-          <mxGeometry x="415" y="646" width="165" height="48" as="geometry"/>
+          <mxGeometry x="228" y="728" width="174" height="50" as="geometry"/>
         </mxCell>
         <mxCell id="uc_m5_4" value="M5.4 Loyalty Points&#xa;Ticket Redemption" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;" vertex="1" parent="1">
-          <mxGeometry x="230" y="708" width="165" height="48" as="geometry"/>
+          <mxGeometry x="228" y="796" width="174" height="50" as="geometry"/>
         </mxCell>
         <mxCell id="uc_m5_2" value="M5.2 Role-Based Access&#xa;Control (Admin/Staff/Cust)" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;" vertex="1" parent="1">
-          <mxGeometry x="415" y="708" width="168" height="48" as="geometry"/>
+          <mxGeometry x="420" y="680" width="176" height="52" as="geometry"/>
         </mxCell>
         <mxCell id="uc_m5_5" value="M5.5 Account Deactivation,&#xa;Reactivation &amp; Audit Log" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;" vertex="1" parent="1">
-          <mxGeometry x="310" y="772" width="195" height="52" as="geometry"/>
+          <mxGeometry x="420" y="772" width="176" height="54" as="geometry"/>
         </mxCell>
 
-        <!-- MODULE 2 Package Frame (Top Right — 65px channel from Left Column) -->
-        <mxCell id="pkg_m2" value="Module 2: Hall Operations, Scheduling &amp; Pricing (Elysia Yung)" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;fontFamily=Arial;fontSize=11.5;fontStyle=1;dashed=1;dashPattern=6 4;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;spacingLeft=8;spacingTop=5;" vertex="1" parent="1">
-          <mxGeometry x="660" y="64" width="375" height="364" as="geometry"/>
+        <!-- MODULE 2 UML Package (Top Right) -->
+        <mxCell id="pkg_m2_tab" value="Module 2: Hall Ops &amp; Pricing (Elysia Yung)" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=11;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.3;spacingLeft=8;" vertex="1" parent="1">
+          <mxGeometry x="680" y="56" width="300" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="pkg_m2_body" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.3;" vertex="1" parent="1">
+          <mxGeometry x="680" y="80" width="395" height="332" as="geometry"/>
         </mxCell>
         <mxCell id="uc_m2_1" value="M2.1 Showtime Conflict &amp;&#xa;Cleaning-Buffer Check" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;" vertex="1" parent="1">
-          <mxGeometry x="680" y="108" width="165" height="52" as="geometry"/>
+          <mxGeometry x="695" y="102" width="176" height="52" as="geometry"/>
         </mxCell>
         <mxCell id="uc_m2_2" value="M2.2 Interactive Seat Map&#xa;&amp; Maint/VIP Blocking" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;" vertex="1" parent="1">
-          <mxGeometry x="857" y="108" width="162" height="52" as="geometry"/>
+          <mxGeometry x="884" y="102" width="176" height="52" as="geometry"/>
         </mxCell>
         <mxCell id="uc_m2_3" value="M2.3 Dynamic Ticket&#xa;Pricing Engine" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;" vertex="1" parent="1">
-          <mxGeometry x="680" y="205" width="165" height="52" as="geometry"/>
+          <mxGeometry x="695" y="200" width="176" height="52" as="geometry"/>
         </mxCell>
         <mxCell id="uc_m2_4" value="M2.4 Show Cancel/Reschedule&#xa;&amp; Affected Bookings" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10.5;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;" vertex="1" parent="1">
-          <mxGeometry x="850" y="205" width="176" height="54" as="geometry"/>
+          <mxGeometry x="882" y="200" width="180" height="54" as="geometry"/>
         </mxCell>
         <mxCell id="uc_m2_5" value="M2.5 Automated Hall Occupancy&#xa;&amp; Utilisation Calculation" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;" vertex="1" parent="1">
-          <mxGeometry x="750" y="320" width="195" height="54" as="geometry"/>
+          <mxGeometry x="778" y="318" width="202" height="54" as="geometry"/>
         </mxCell>
 
-        <!-- MODULE 3 Package Frame (Bottom Right — 65px channel from Left Column) -->
-        <mxCell id="pkg_m3" value="Module 3: Notifications, Analytics &amp; Reporting (Lim Qian Hui)" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;fontFamily=Arial;fontSize=11.5;fontStyle=1;dashed=1;dashPattern=6 4;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;spacingLeft=8;spacingTop=5;" vertex="1" parent="1">
-          <mxGeometry x="660" y="458" width="375" height="389" as="geometry"/>
+        <!-- MODULE 3 UML Package (Bottom Right) -->
+        <mxCell id="pkg_m3_tab" value="Module 3: Notifications &amp; Analytics (Lim Qian Hui)" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=11;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.3;spacingLeft=8;" vertex="1" parent="1">
+          <mxGeometry x="680" y="458" width="335" height="24" as="geometry"/>
         </mxCell>
-        <mxCell id="uc_m3_1" value="M3.1 Pluggable Simulated&#xa;Notification Dispatcher" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;" vertex="1" parent="1">
-          <mxGeometry x="680" y="502" width="165" height="54" as="geometry"/>
+        <mxCell id="pkg_m3_body" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.3;" vertex="1" parent="1">
+          <mxGeometry x="680" y="482" width="395" height="384" as="geometry"/>
         </mxCell>
         <mxCell id="uc_m3_2" value="M3.2 Sold-Out Waitlist &amp;&#xa;Auto Seat-Release Alert" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;" vertex="1" parent="1">
-          <mxGeometry x="857" y="502" width="162" height="54" as="geometry"/>
+          <mxGeometry x="695" y="522" width="176" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="uc_m3_1" value="M3.1 Pluggable Simulated&#xa;Notification Dispatcher" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;" vertex="1" parent="1">
+          <mxGeometry x="884" y="522" width="176" height="52" as="geometry"/>
         </mxCell>
         <mxCell id="uc_m3_3" value="M3.3 Multi-Dimensional&#xa;Box-Office Analytics" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;" vertex="1" parent="1">
-          <mxGeometry x="680" y="614" width="165" height="54" as="geometry"/>
+          <mxGeometry x="695" y="646" width="176" height="54" as="geometry"/>
         </mxCell>
         <mxCell id="uc_m3_4" value="M3.4 Peak-Hour Demand &amp;&#xa;Cancellation Trends" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;" vertex="1" parent="1">
-          <mxGeometry x="857" y="614" width="162" height="54" as="geometry"/>
+          <mxGeometry x="884" y="646" width="176" height="54" as="geometry"/>
         </mxCell>
         <mxCell id="uc_m3_5" value="M3.5 On-Demand CSV / PDF&#xa;Box-Office Report Export" style="ellipse;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;" vertex="1" parent="1">
-          <mxGeometry x="750" y="738" width="195" height="54" as="geometry"/>
+          <mxGeometry x="778" y="758" width="202" height="54" as="geometry"/>
         </mxCell>
 
-        <!-- Clean Actor Associations: Customer -->
-        <mxCell id="e_c_m1" style="endArrow=none;html=1;strokeColor=#000000;strokeWidth=1.2;exitX=1;exitY=0.3;exitDx=0;exitDy=0;entryX=0;entryY=0.72;entryDx=0;entryDy=0;" edge="1" parent="1" source="actor_customer" target="pkg_m1">
+        <!-- ZERO-CROSSING ACTOR ASSOCIATIONS: Customer (Left) -->
+        <mxCell id="e_c_m1" style="endArrow=none;html=1;strokeColor=#000000;strokeWidth=1.2;edgeStyle=orthogonalEdgeStyle;rounded=0;exitX=1;exitY=0.2;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="actor_customer" target="pkg_m1_body">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="135" y="402"/>
+              <mxPoint x="135" y="183"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_c_m4" style="endArrow=none;html=1;strokeColor=#000000;strokeWidth=1.6;edgeStyle=orthogonalEdgeStyle;rounded=0;exitX=1;exitY=0.45;exitDx=0;exitDy=0;entryX=0;entryY=0.33;entryDx=0;entryDy=0;" edge="1" parent="1" source="actor_customer" target="pkg_m4_body">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
-        <mxCell id="e_c_m4" style="endArrow=none;html=1;strokeColor=#000000;strokeWidth=1.5;edgeStyle=orthogonalEdgeStyle;rounded=0;exitX=1;exitY=0.55;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="actor_customer" target="pkg_m4">
+        <mxCell id="e_c_m32" style="endArrow=none;html=1;strokeColor=#000000;strokeWidth=1.2;edgeStyle=orthogonalEdgeStyle;rounded=0;exitX=1;exitY=0.68;exitDx=0;exitDy=0;entryX=0;entryY=0.72;entryDx=0;entryDy=0;" edge="1" parent="1" source="actor_customer" target="uc_m3_2">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="176" y="256"/>
-              <mxPoint x="176" y="459"/>
+              <mxPoint x="160" y="442"/>
+              <mxPoint x="160" y="606"/>
+              <mxPoint x="646" y="606"/>
+              <mxPoint x="646" y="559"/>
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="e_c_m5" style="endArrow=none;html=1;strokeColor=#000000;strokeWidth=1.2;edgeStyle=orthogonalEdgeStyle;rounded=0;exitX=1;exitY=0.8;exitDx=0;exitDy=0;entryX=0;entryY=0.22;entryDx=0;entryDy=0;" edge="1" parent="1" source="actor_customer" target="pkg_m5">
+        <mxCell id="e_c_m5_1" style="endArrow=none;html=1;strokeColor=#000000;strokeWidth=1.2;edgeStyle=orthogonalEdgeStyle;rounded=0;exitX=1;exitY=0.88;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="actor_customer" target="uc_m5_1">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="160" y="277"/>
-              <mxPoint x="160" y="666"/>
+              <mxPoint x="135" y="459"/>
+              <mxPoint x="135" y="687"/>
             </Array>
           </mxGeometry>
         </mxCell>
-
-        <!-- Clean Actor Associations: Cinema Staff / Administrator (clear of actor label) -->
-        <mxCell id="e_a_m2" style="endArrow=none;html=1;strokeColor=#000000;strokeWidth=1.2;edgeStyle=orthogonalEdgeStyle;rounded=0;exitX=1;exitY=0.26;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="actor_admin" target="pkg_m2">
+        <mxCell id="e_c_m5_3" style="endArrow=none;html=1;strokeColor=#000000;strokeWidth=1.2;edgeStyle=orthogonalEdgeStyle;rounded=0;exitX=1;exitY=0.88;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="actor_customer" target="uc_m5_3">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="142" y="632"/>
-              <mxPoint x="142" y="52"/>
-              <mxPoint x="847" y="52"/>
+              <mxPoint x="135" y="459"/>
+              <mxPoint x="135" y="753"/>
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="e_a_m5" style="endArrow=none;html=1;strokeColor=#000000;strokeWidth=1.2;edgeStyle=orthogonalEdgeStyle;rounded=0;exitX=1;exitY=0.55;exitDx=0;exitDy=0;entryX=0;entryY=0.45;entryDx=0;entryDy=0;" edge="1" parent="1" source="actor_admin" target="pkg_m5">
+        <mxCell id="e_c_m5_4" style="endArrow=none;html=1;strokeColor=#000000;strokeWidth=1.2;edgeStyle=orthogonalEdgeStyle;rounded=0;exitX=1;exitY=0.88;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="actor_customer" target="uc_m5_4">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="152" y="656"/>
-              <mxPoint x="152" y="719"/>
-            </Array>
-          </mxGeometry>
-        </mxCell>
-        <mxCell id="e_a_m3" style="endArrow=none;html=1;strokeColor=#000000;strokeWidth=1.2;edgeStyle=orthogonalEdgeStyle;rounded=0;exitX=1;exitY=0.75;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="actor_admin" target="pkg_m3">
-          <mxGeometry relative="1" as="geometry">
-            <Array as="points">
-              <mxPoint x="136" y="673"/>
-              <mxPoint x="136" y="864"/>
-              <mxPoint x="847" y="864"/>
+              <mxPoint x="135" y="459"/>
+              <mxPoint x="135" y="821"/>
             </Array>
           </mxGeometry>
         </mxCell>
 
-        <!-- Clean Actor Associations: Simulated Gateway -->
-        <mxCell id="e_g_m3" style="endArrow=none;html=1;strokeColor=#000000;strokeWidth=1.2;" edge="1" parent="1" source="actor_gateway" target="uc_m3_2">
+        <!-- ZERO-CROSSING ACTOR ASSOCIATIONS: Cinema Staff (Right Top) -->
+        <mxCell id="e_s_m2" style="endArrow=none;html=1;strokeColor=#000000;strokeWidth=1.3;edgeStyle=orthogonalEdgeStyle;rounded=0;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.41;entryDx=0;entryDy=0;" edge="1" parent="1" source="actor_staff" target="pkg_m2_body">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
-        <mxCell id="e_g_m4" style="endArrow=none;html=1;strokeColor=#000000;strokeWidth=1.4;edgeStyle=orthogonalEdgeStyle;rounded=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="actor_gateway" target="uc_m4_3">
+
+        <!-- ZERO-CROSSING ACTOR ASSOCIATIONS: Secondary Gateway (Right Mid) -->
+        <mxCell id="e_g_m43" style="endArrow=none;html=1;strokeColor=#000000;strokeWidth=1.4;edgeStyle=orthogonalEdgeStyle;rounded=0;exitX=0;exitY=0.35;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="actor_gateway" target="uc_m4_3">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="1080" y="442"/>
-              <mxPoint x="627" y="442"/>
-              <mxPoint x="627" y="473"/>
+              <mxPoint x="642" y="434"/>
+              <mxPoint x="642" y="470"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_g_m31" style="endArrow=none;html=1;strokeColor=#000000;strokeWidth=1.3;edgeStyle=orthogonalEdgeStyle;rounded=0;exitX=0;exitY=0.72;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="actor_gateway" target="uc_m3_1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1126" y="465"/>
+              <mxPoint x="1126" y="548"/>
             </Array>
           </mxGeometry>
         </mxCell>
 
-        <!-- UML 2.5 Guillemet Relationships (Singular Stereotypes, Clear Routing & White Label Backgrounds) -->
+        <!-- ZERO-CROSSING ACTOR ASSOCIATIONS: Administrator (Right Bottom) -->
+        <mxCell id="e_a_m33" style="endArrow=none;html=1;strokeColor=#000000;strokeWidth=1.2;edgeStyle=orthogonalEdgeStyle;rounded=0;exitX=0;exitY=0.3;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="actor_admin" target="uc_m3_3">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1126" y="705"/>
+              <mxPoint x="1126" y="618"/>
+              <mxPoint x="783" y="618"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_a_m34" style="endArrow=none;html=1;strokeColor=#000000;strokeWidth=1.2;edgeStyle=orthogonalEdgeStyle;rounded=0;exitX=0;exitY=0.3;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="actor_admin" target="uc_m3_4">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1126" y="705"/>
+              <mxPoint x="1126" y="673"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_a_m35" style="endArrow=none;html=1;strokeColor=#000000;strokeWidth=1.2;edgeStyle=orthogonalEdgeStyle;rounded=0;exitX=0;exitY=0.55;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="actor_admin" target="uc_m3_5">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1126" y="726"/>
+              <mxPoint x="1126" y="785"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_a_m55" style="endArrow=none;html=1;strokeColor=#000000;strokeWidth=1.2;edgeStyle=orthogonalEdgeStyle;rounded=0;exitX=0;exitY=0.78;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="actor_admin" target="uc_m5_5">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1126" y="746"/>
+              <mxPoint x="1126" y="884"/>
+              <mxPoint x="508" y="884"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_a_m52" style="endArrow=none;html=1;strokeColor=#000000;strokeWidth=1.2;edgeStyle=orthogonalEdgeStyle;rounded=0;exitX=0;exitY=0.78;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="actor_admin" target="uc_m5_2">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1126" y="746"/>
+              <mxPoint x="1126" y="884"/>
+              <mxPoint x="646" y="884"/>
+              <mxPoint x="646" y="706"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- UML 2.5 «include» & «extend» Relationships -->
         <mxCell id="rel_inc_hold" value="«include»" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=10;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="uc_m4_3" target="uc_m4_1">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
@@ -197,17 +269,17 @@
         <mxCell id="rel_ext_combo" value="«extend»" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=10;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="uc_m4_5" target="uc_m4_3">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
-        <mxCell id="rel_inc_age" value="«include»" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=10;labelBackgroundColor=#FFFFFF;edgeStyle=orthogonalEdgeStyle;rounded=0;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="uc_m4_1" target="uc_m1_5">
-          <mxGeometry x="0.12" relative="1" as="geometry">
+        <mxCell id="rel_inc_age" value="«include»" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=10;labelBackgroundColor=#FFFFFF;edgeStyle=orthogonalEdgeStyle;rounded=0;exitX=0;exitY=0.4;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="uc_m4_1" target="uc_m1_5">
+          <mxGeometry x="0.18" relative="1" as="geometry">
             <mxPoint as="offset"/>
             <Array as="points">
-              <mxPoint x="202" y="380"/>
-              <mxPoint x="202" y="306"/>
-              <mxPoint x="405" y="306"/>
+              <mxPoint x="200" y="377"/>
+              <mxPoint x="200" y="302"/>
+              <mxPoint x="411" y="302"/>
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="rel_ext_waitlist" value="«extend»" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=10;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="uc_m3_1" target="uc_m4_4">
+        <mxCell id="rel_ext_waitlist" value="«extend»" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=10;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.3;exitDx=0;exitDy=0;entryX=1;entryY=0.3;entryDx=0;entryDy=0;" edge="1" parent="1" source="uc_m3_2" target="uc_m4_4">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
       </root>

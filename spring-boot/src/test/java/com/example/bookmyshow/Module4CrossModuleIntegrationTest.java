@@ -449,6 +449,42 @@ class Module4CrossModuleIntegrationTest {
         bookingService.releaseSeatHold(nestedDynamicFallbackHold.getHoldToken());
     }
 
+    @Test
+    void checkoutRejectsActiveHoldWhenM2BlocksSeatOrCancelsShowWithoutChargingOrDeductingPoints() throws Exception {
+        // Acquire a valid active hold on seat 1F before M2 blocks the seat / cancels the show
+        SeatHoldResponse hold = bookingService.createSeatHold(
+                SeatHoldRequest.builder().userId(1).showId(1).seatNumbers(List.of("1F")).build());
+        assertThat(hold.getStatus()).isEqualTo(HoldStatus.ACTIVE);
+
+        // Simulate M2 blocking the seat or cancelling the show while the hold is still active
+        stubM2.blockSeat(1, "1F");
+        stubM5.setRedeemDiscount(new BigDecimal("5.00"));
+        long existingOrders = bookingOrderRepository.count();
+
+        CheckoutRequest checkoutReq = CheckoutRequest.builder()
+                .holdToken(hold.getHoldToken())
+                .paymentMethod(PaymentMethod.CARD)
+                .paymentDetails("VISA-4242")
+                .pointsToRedeem(250)
+                .build();
+
+        mockMvc.perform(post("/api/v1/module4/checkout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(checkoutReq)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("SEAT_BLOCKED"));
+
+        // Neither payment confirmation, loyalty point redemption/accrual, nor BookingOrder creation may occur
+        assertThat(stubM5.getRedeemCalls()).isEqualTo(0);
+        assertThat(stubM5.getAccrueCalls()).isEqualTo(0);
+        assertThat(bookingOrderRepository.count()).isEqualTo(existingOrders);
+        ShowSeat seat1F = showSeatRepository.findByShowIdOrderBySeatNoAsc(1).stream()
+                .filter(s -> s.getSeatNo().equals("1F")).findFirst().orElseThrow();
+        assertThat(seat1F.isAvailable()).isTrue();
+
+        bookingService.releaseSeatHold(hold.getHoldToken());
+    }
+
     @TestConfiguration
     static class CrossModuleStubConfig {
 
