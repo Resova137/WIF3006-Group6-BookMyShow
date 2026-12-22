@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BookMyShow Extended — Group 6 Module 2 Demo (Spring Boot 3.1)</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --ink: #111827;
+      --muted: #4b5563;
+      --border: #d1d5db;
+      --accent: #1d4ed8;
+      --accent-dark: #1e40af;
+      --ok: #15803d;
+      --ok-bg: #dcfce7;
+      --warn: #b45309;
+      --warn-bg: #fef3c7;
+      --err: #b91c1c;
+      --err-bg: #fee2e2;
+      --seat-avail: #e0f2fe;
+      --seat-sel: #1d4ed8;
+      --seat-held: #fde68a;
+      --seat-booked: #e5e7eb;
+      --seat-maint: #fecaca;
+      --seat-vip: #e9d5ff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      font-size: 14px;
+      line-height: 1.45;
+    }
+    header {
+      background: #0f172a;
+      color: #fff;
+      padding: 14px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    header h1 { margin: 0; font-size: 18px; font-weight: 700; }
+    header .sub { font-size: 12px; color: #cbd5e1; margin-top: 2px; }
+    header nav a { color: #93c5fd; text-decoration: none; margin-left: 16px; font-weight: 600; font-size: 13px; }
+    header nav a:hover { text-decoration: underline; }
+    .toolbar {
+      background: #fff;
+      border-bottom: 1px solid var(--border);
+      padding: 10px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      align-items: flex-end;
+    }
+    main {
+      max-width: 1240px;
+      margin: 16px auto 32px;
+      padding: 0 18px;
+      display: grid;
+      grid-template-columns: 1.15fr 1fr;
+      gap: 16px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+    }
+    .card.wide { grid-column: 1 / -1; }
+    .card h2 {
+      margin: 0 0 10px;
+      font-size: 15px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .tag { font-size: 11px; background: #eef2ff; color: var(--accent); padding: 2px 8px; border-radius: 10px; font-weight: 600; }
+    label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 3px; }
+    input, select {
+      font: inherit;
+      padding: 6px 8px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: #fff;
+      min-width: 0;
+    }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 10px; }
+    .row > div { display: flex; flex-direction: column; }
+    button {
+      font: inherit;
+      font-weight: 600;
+      padding: 7px 14px;
+      border-radius: 6px;
+      border: 1px solid var(--accent);
+      background: var(--accent);
+      color: #fff;
+      cursor: pointer;
+    }
+    button:hover { background: var(--accent-dark); }
+    button.secondary { background: #fff; color: var(--accent); }
+    button.secondary:hover { background: #eef2ff; }
+    button.danger { background: var(--err); border-color: var(--err); }
+    button.danger:hover { background: #991b1b; }
+    .result {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 6px;
+      background: #f9fafb;
+      border: 1px solid var(--border);
+      font-size: 13px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .result.ok { background: var(--ok-bg); border-color: #86efac; color: #14532d; }
+    .result.warn { background: var(--warn-bg); border-color: #fcd34d; color: #78350f; }
+    .result.err { background: var(--err-bg); border-color: #fca5a5; color: #7f1d1d; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e5e7eb; }
+    th { color: var(--muted); font-size: 12px; }
+    .status { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 10px; }
+    .status.SCHEDULED { background: var(--ok-bg); color: var(--ok); }
+    .status.RESCHEDULED { background: var(--warn-bg); color: var(--warn); }
+    .status.CANCELLED { background: var(--err-bg); color: var(--err); }
+    .screen {
+      background: #0f172a; color: #fff; text-align: center; font-size: 11px;
+      letter-spacing: 3px; padding: 5px; border-radius: 4px; margin-bottom: 10px;
+    }
+    .seat-row { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; }
+    .seat-row .row-label { width: 22px; font-weight: 700; color: var(--muted); }
+    .seat {
+      flex: 1; min-width: 70px; border: 1px solid #93c5fd; background: var(--seat-avail); color: var(--ink);
+      border-radius: 6px; padding: 6px 4px; text-align: center; cursor: pointer; font-size: 12px; line-height: 1.3;
+    }
+    .seat:hover { background: #bae6fd; }
+    .seat strong { display: block; font-size: 13px; }
+    .seat.selected { background: var(--seat-sel); color: #fff; border-color: var(--seat-sel); }
+    .seat.HELD { background: var(--seat-held); border-color: #f59e0b; }
+    .seat.BOOKED { background: var(--seat-booked); border-color: #9ca3af; color: #6b7280; }
+    .seat.BLOCKED_MAINTENANCE { background: var(--seat-maint); border-color: #f87171; }
+    .seat.BLOCKED_VIP { background: var(--seat-vip); border-color: #a855f7; }
+    .seat.selected.BLOCKED_MAINTENANCE, .seat.selected.BLOCKED_VIP { outline: 3px solid var(--seat-sel); }
+    .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--muted); margin: 8px 0; }
+    .legend span::before {
+      content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 3px;
+      margin-right: 5px; vertical-align: -2px; border: 1px solid #9ca3af;
+    }
+    .legend .l-avail::before { background: var(--seat-avail); }
+    .legend .l-held::before { background: var(--seat-held); }
+    .legend .l-booked::before { background: var(--seat-booked); }
+    .legend .l-maint::before { background: var(--seat-maint); }
+    .legend .l-vip::before { background: var(--seat-vip); }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin: 8px 0; }
+    .stat { background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; padding: 8px; }
+    .stat .n { font-size: 18px; font-weight: 700; }
+    .stat .t { font-size: 11px; color: var(--muted); }
+    .bar { height: 14px; background: #e5e7eb; border-radius: 7px; overflow: hidden; margin: 6px 0 2px; }
+    .bar > div { height: 100%; background: var(--accent); }
+    .muted { color: var(--muted); font-size: 12px; }
+    ul.rules { margin: 6px 0 0; padding-left: 18px; }
+    @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>BookMyShow Extended — Module 2 Live Demo (Spring Boot 3.1)</h1>
+    <div class="sub">WIF3006 CBSE Group 6 | Elysia Yung Shi Xi (23004935) — Hall Operations, Smart Scheduling &amp; Dynamic Pricing</div>
+  </div>
+  <nav>
+    <a href="/index.html">Module 4 Demo</a>
+    <a href="/swagger-ui/index.html" target="_blank">Swagger OpenAPI UI</a>
+    <a href="/h2-console" target="_blank">H2 Console</a>
+    <a href="/api/v1/module2/pricing/rules" target="_blank">Pricing Rules JSON</a>
+  </nav>
+</header>
+
+<div class="toolbar">
+  <div>
+    <label for="hallSel">Hall (Theater)</label>
+    <select id="hallSel"></select>
+  </div>
+  <div>
+    <label for="dateSel">Date</label>
+    <input type="date" id="dateSel" />
+  </div>
+  <div>
+    <label for="showSel">Show</label>
+    <select id="showSel"></select>
+  </div>
+  <div>
+    <label for="staffId">Staff user ID (optional, checked once Module 5 exists)</label>
+    <input type="number" id="staffId" min="1" placeholder="e.g. 3" style="width:120px" />
+  </div>
+  <button class="secondary" onclick="refreshAll()">Refresh</button>
+</div>
+
+<main>
+
+  <!-- M2.1 -->
+  <section class="card">
+    <h2>1. Hall Schedule &amp; Showtime Clash Check (M2.1) <span class="tag">Overlap + cleaning gap</span></h2>
+    <div id="schedule"></div>
+    <div class="row" style="margin-top:12px">
+      <div>
+        <label for="movieSel">Movie</label>
+        <select id="movieSel"></select>
+      </div>
+      <div>
+        <label for="startAt">Start time</label>
+        <input type="datetime-local" id="startAt" />
+      </div>
+      <div>
+        <label for="bufferMin">Cleaning gap (min)</label>
+        <input type="number" id="bufferMin" value="20" min="0" max="120" style="width:90px" />
+      </div>
+      <div>
+        <label for="classicPrice">Classic RM</label>
+        <input type="number" id="classicPrice" value="18" min="1" style="width:80px" />
+      </div>
+      <div>
+        <label for="premiumPrice">Premium RM</label>
+        <input type="number" id="premiumPrice" value="28" min="1" style="width:80px" />
+      </div>
+    </div>
+    <div class="row">
+      <button class="secondary" onclick="checkSchedule()">Check for Clash</button>
+      <button onclick="scheduleShow()">Schedule Show</button>
+    </div>
+    <div id="scheduleResult" class="result">Pick a movie and start time, then check or schedule.</div>
+  </section>
+
+  <!-- M2.2 + M2.3 live prices -->
+  <section class="card">
+    <h2>2. Seat Map &amp; Seat Blocking (M2.2) <span class="tag">Live dynamic prices (M2.3)</span></h2>
+    <div id="seatHeader" class="muted"></div>
+    <div class="screen">CINEMA SCREEN</div>
+    <div id="seatMap"></div>
+    <div class="legend">
+      <span class="l-avail">Available (live price)</span>
+      <span class="l-held">Held (in checkout)</span>
+      <span class="l-booked">Booked</span>
+      <span class="l-maint">Blocked: maintenance</span>
+      <span class="l-vip">Blocked: VIP</span>
+    </div>
+    <div class="row">
+      <div>
+        <label for="blockReason">Reason</label>
+        <select id="blockReason">
+          <option value="MAINTENANCE">MAINTENANCE</option>
+          <option value="VIP">VIP</option>
+        </select>
+      </div>
+      <div style="flex:1">
+        <label for="blockNote">Note</label>
+        <input type="text" id="blockNote" placeholder="e.g. Broken recliner" />
+      </div>
+    </div>
+    <div class="row">
+      <button onclick="changeBlocks(true)">Block Selected</button>
+      <button class="secondary" onclick="changeBlocks(false)">Unblock Selected</button>
+      <button class="secondary" onclick="showBlockHistory()">Block History</button>
+    </div>
+    <div id="seatResult" class="result">Click seats to select them, then block or unblock.</div>
+  </section>
+
+  <!-- M2.3 -->
+  <section class="card">
+    <h2>3. Dynamic Price Quote (M2.3) <span class="tag">Weekend · Peak · Early bird · Limits</span></h2>
+    <div class="row">
+      <div>
+        <label for="quoteSeat">Seat</label>
+        <input type="text" id="quoteSeat" value="2A" style="width:80px" />
+      </div>
+      <div>
+        <label for="quoteTime">Booking time (blank = now)</label>
+        <input type="datetime-local" id="quoteTime" />
+      </div>
+      <button onclick="getQuote()">Get Price</button>
+    </div>
+    <div id="quoteResult" class="result">Pick a show above, enter a seat and press Get Price.</div>
+    <div id="rulesBox" class="muted" style="margin-top:10px"></div>
+  </section>
+
+  <!-- M2.4 -->
+  <section class="card">
+    <h2>4. Cancel or Reschedule Show (M2.4) <span class="tag">Full refunds via Module 4</span></h2>
+    <div class="row">
+      <div style="flex:1">
+        <label for="changeReason">Reason</label>
+        <input type="text" id="changeReason" placeholder="e.g. Projector failure" />
+      </div>
+      <div>
+        <label for="newStart">New start time (reschedule)</label>
+        <input type="datetime-local" id="newStart" />
+      </div>
+    </div>
+    <div class="row">
+      <button class="secondary" onclick="showAffected()">Affected Bookings</button>
+      <button onclick="rescheduleShow()">Reschedule</button>
+      <button class="danger" onclick="cancelShow()">Cancel Show</button>
+      <button class="secondary" onclick="showChanges()">Change History</button>
+    </div>
+    <div id="changeResult" class="result">Cancelling refunds every confirmed booking 100% and frees the hall.</div>
+  </section>
+
+  <!-- M2.5 -->
+  <section class="card wide">
+    <h2>5. Hall Occupancy &amp; Utilisation (M2.5) <span class="tag">Booked ÷ sellable · Screening ÷ opening hours</span></h2>
+    <div class="row">
+      <button onclick="loadOccupancy()">Show Occupancy</button>
+      <button class="secondary" onclick="loadUtilisation()">Hall Utilisation for Date</button>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+      <div id="occupancyBox" class="result">Occupancy of the selected show appears here.</div>
+      <div id="utilBox" class="result">Utilisation of the selected hall on the selected date appears here.</div>
+    </div>
+  </section>
+
+</main>
+
+<script>
+  const API = '/api/v1/module2';
+  let overview = { halls: [], movies: [], shows: [] };
+  let selectedSeats = new Set();
+  let currentSeatMap = null;
+
+  const $ = id => document.getElementById(id);
+  const fmt = dt => dt ? dt.replace('T', ' ').substring(0, 16) : '-';
+  const rm = v => (v === null || v === undefined) ? '-' : 'RM ' + Number(v).toFixed(2);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const staff = () => { const v = $('staffId').value; return v ? Number(v) : null; };
+  const showId = () => Number($('showSel').value);
+  const toIso = v => v ? (v.length === 16 ? v + ':00' : v) : null;
+
+  async function call(method, path, body) {
+    const opts = { method, headers: { 'Content-Type': 'application/json' } };
+    if (body !== undefined) opts.body = JSON.stringify(body);
+    const res = await fetch(API + path, opts);
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
+    if (!res.ok) {
+      const code = data && data.errorCode ? data.errorCode : res.status;
+      const msg = data && data.message ? data.message : text;
+      throw new Error(code + ': ' + msg);
+    }
+    return data;
+  }
+
+  function show(boxId, cls, html) {
+    const box = $(boxId);
+    box.className = 'result' + (cls ? ' ' + cls : '');
+    box.innerHTML = html;
+  }
+
+  // ---------- overview & selectors ----------
+  async function loadOverview() {
+    overview = await call('GET', '/overview');
+    const hallSel = $('hallSel');
+    const prevHall = hallSel.value;
+    hallSel.innerHTML = overview.halls.map(h =>
+      `<option value="${h.theaterId}">#${h.theaterId} ${esc(h.name)} (${h.seatCount} seats)</option>`).join('');
+    if (prevHall) hallSel.value = prevHall;
+    $('movieSel').innerHTML = overview.movies.map(m =>
+      `<option value="${m.movieId}">${esc(m.name)} (${m.durationMinutes} min)</option>`).join('');
+    fillShows();
+  }
+
+  function fillShows() {
+    const hallId = Number($('hallSel').value);
+    const showSel = $('showSel');
+    const prev = showSel.value;
+    const shows = overview.shows.filter(s => s.theaterId === hallId);
+    showSel.innerHTML = shows.map(s =>
+      `<option value="${s.showId}">#${s.showId} ${esc(s.movieName)} — ${fmt(s.startTime)} [${s.status}]</option>`).join('');
+    if (prev && shows.some(s => String(s.showId) === prev)) showSel.value = prev;
+  }
+
+  async function refreshAll() {
+    try {
+      await loadOverview();
+      await Promise.all([loadSchedule(), loadSeatMap(), loadRules()]);
+    } catch (e) {
+      show('scheduleResult', 'err', esc(e.message));
+    }
+  }
+
+  // ---------- M2.1 ----------
+  async function loadSchedule() {
+    const hallId = $('hallSel').value;
+    const date = $('dateSel').value;
+    if (!hallId || !date) return;
+    try {
+      const rows = await call('GET', `/theaters/${hallId}/schedule?date=${date}`);
+      $('schedule').innerHTML = rows.length === 0
+        ? `<div class="muted">No shows in this hall on ${date}.</div>`
+        : `<table><tr><th>Show</th><th>Movie</th><th>Start</th><th>End</th><th>Hall free at</th><th>Status</th></tr>` +
+          rows.map(r => `<tr><td>#${r.showId}</td><td>${esc(r.movieName)}</td><td>${fmt(r.startTime)}</td>` +
+            `<td>${fmt(r.endTime)}</td><td>${fmt(r.hallFreeAt)}</td>` +
+            `<td><span class="status ${r.status}">${r.status}</span></td></tr>`).join('') + `</table>`;
+    } catch (e) {
+      $('schedule').innerHTML = `<div class="result err">${esc(e.message)}</div>`;
+    }
+  }
+
+  function scheduleRequest() {
+    return {
+      theaterId: Number($('hallSel').value),
+      movieId: Number($('movieSel').value),
+      startTime: toIso($('startAt').value),
+      bufferMinutes: Number($('bufferMin').value),
+      classicPrice: Number($('classicPrice').value),
+      premiumPrice: Number($('premiumPrice').value),
+      requestedByUserId: staff()
+    };
+  }
+
+  async function checkSchedule() {
+    try {
+      const r = await call('POST', '/schedule/check', scheduleRequest());
+      if (r.conflict) {
+        show('scheduleResult', 'warn',
+          `<b>Clash found.</b> ${esc(r.message)}<br>Requested: ${fmt(r.requestedStart)} to ${fmt(r.requestedEnd)} ` +
+          `(+${r.bufferMinutes} min cleaning).`);
+      } else {
+        show('scheduleResult', 'ok', `<b>No clash.</b> ${esc(r.message)}`);
+      }
+    } catch (e) { show('scheduleResult', 'err', esc(e.message)); }
+  }
+
+  async function scheduleShow() {
+    try {
+      const r = await call('POST', '/shows', scheduleRequest());
+      show('scheduleResult', 'ok',
+        `<b>Show #${r.showId} scheduled</b> — ${esc(r.movieName)}, ${fmt(r.startTime)} to ${fmt(r.endTime)}, ` +
+        `${r.seatCount} seats created. ${esc(r.message)}`);
+      $('dateSel').value = r.startTime.substring(0, 10);
+      await loadOverview();
+      $('showSel').value = String(r.showId);
+      await Promise.all([loadSchedule(), loadSeatMap()]);
+    } catch (e) { show('scheduleResult', 'err', esc(e.message)); }
+  }
+
+  // ---------- M2.2 ----------
+  async function loadSeatMap() {
+    selectedSeats.clear();
+    if (!showId()) { $('seatMap').innerHTML = '<div class="muted">No show selected.</div>'; return; }
+    try {
+      const m = await call('GET', `/shows/${showId()}/seat-map`);
+      currentSeatMap = m;
+      $('seatHeader').innerHTML =
+        `Show #${m.showId} — <b>${esc(m.movieName)}</b> in ${esc(m.theaterName)}, ${fmt(m.startTime)} ` +
+        `<span class="status ${m.showStatus}">${m.showStatus}</span> · ` +
+        `${m.availableSeats} available, ${m.heldSeats} held, ${m.bookedSeats} booked, ${m.blockedSeats} blocked`;
+      $('seatMap').innerHTML = m.rows.map(row =>
+        `<div class="seat-row"><div class="row-label">${esc(row.row)}</div>` +
+        row.seats.map(s => {
+          let label = s.currentPrice !== null && s.currentPrice !== undefined
+            ? rm(s.currentPrice)
+            : s.state.replace('BLOCKED_', '').replace('_', ' ');
+          const title = `${s.seatType} · base RM ${s.basePrice}` + (s.blockNote ? ` · ${s.blockNote}` : '');
+          return `<div class="seat ${s.state}" data-seat="${esc(s.seatNo)}" title="${esc(title)}" ` +
+            `onclick="toggleSeat(this)"><strong>${esc(s.seatNo)}</strong>${esc(s.seatType)}<br>${esc(label)}</div>`;
+        }).join('') + `</div>`).join('');
+    } catch (e) {
+      $('seatMap').innerHTML = `<div class="result err">${esc(e.message)}</div>`;
+    }
+  }
+
+  function toggleSeat(el) {
+    const seat = el.dataset.seat;
+    if (selectedSeats.has(seat)) { selectedSeats.delete(seat); el.classList.remove('selected'); }
+    else { selectedSeats.add(seat); el.classList.add('selected'); }
+    $('quoteSeat').value = seat;
+  }
+
+  async function changeBlocks(blocked) {
+    if (selectedSeats.size === 0) { show('seatResult', 'warn', 'Select at least one seat first.'); return; }
+    try {
+      const r = await call('POST', `/shows/${showId()}/seat-blocks`, {
+        seatNos: [...selectedSeats],
+        reason: $('blockReason').value,
+        note: $('blockNote').value || null,
+        blocked,
+        requestedByUserId: staff()
+      });
+      show('seatResult', 'ok', `<b>${r.action}:</b> ${esc(r.seatNos.join(', '))}. ${esc(r.message)} ` +
+        `(${r.totalBlockedSeats} seat(s) blocked for this show.)`);
+      await loadSeatMap();
+    } catch (e) { show('seatResult', 'err', esc(e.message)); }
+  }
+
+  async function showBlockHistory() {
+    try {
+      const rows = await call('GET', `/shows/${showId()}/seat-blocks/history`);
+      show('seatResult', '', rows.length === 0 ? 'No blocks yet for this show.' :
+        `<table><tr><th>Seat</th><th>Reason</th><th>Note</th><th>Blocked at</th><th>Status</th></tr>` +
+        rows.map(b => `<tr><td>${esc(b.seatNo)}</td><td>${b.reason}</td><td>${esc(b.note || '')}</td>` +
+          `<td>${fmt(b.blockedAt)}</td><td>${b.active ? 'Blocked' : 'Released ' + fmt(b.unblockedAt)}</td></tr>`).join('') +
+        `</table>`);
+    } catch (e) { show('seatResult', 'err', esc(e.message)); }
+  }
+
+  // ---------- M2.3 ----------
+  async function getQuote() {
+    const seat = $('quoteSeat').value.trim();
+    const t = toIso($('quoteTime').value);
+    let path = `/pricing/quote?showId=${showId()}&seatNo=${encodeURIComponent(seat)}`;
+    if (t) path += `&bookingTime=${encodeURIComponent(t)}`;
+    try {
+      const q = await call('GET', path);
+      const rules = q.appliedRules.length === 0
+        ? '<li>No rules apply: base price</li>'
+        : q.appliedRules.map(r => `<li>${esc(r)}</li>`).join('');
+      show('quoteResult', 'ok',
+        `<b>Seat ${esc(q.seatNo)} (${q.seatType}) — ${rm(q.finalPrice)}</b> (base ${rm(q.basePrice)})` +
+        `<br>Show starts ${fmt(q.showStart)} · priced for booking at ${fmt(q.bookingTime)}` +
+        `<ul class="rules">${rules}</ul>` +
+        (q.dynamicPricingEnabled ? '' : '<br><i>Dynamic pricing is switched off.</i>'));
+    } catch (e) { show('quoteResult', 'err', esc(e.message)); }
+  }
+
+  async function loadRules() {
+    try {
+      const r = await call('GET', '/pricing/rules');
+      $('rulesBox').innerHTML =
+        `<b>Rules in force:</b> weekend +${r.weekendSurchargePercent}%, peak ${esc(r.peakHours)} +${r.peakSurchargePercent}%, ` +
+        `early bird (${r.earlyBirdDaysAhead}+ days ahead) −${r.earlyBirdDiscountPercent}%, ` +
+        `limits ${r.minPricePercent}%–${r.maxPricePercent}% of base, rounded to RM ${Number(r.roundTo).toFixed(2)}. ` +
+        `${esc(r.seatTier)}.`;
+    } catch (e) { $('rulesBox').textContent = e.message; }
+  }
+
+  // ---------- M2.4 ----------
+  async function showAffected() {
+    try {
+      const refs = await call('GET', `/shows/${showId()}/affected-bookings`);
+      show('changeResult', '', refs.length === 0
+        ? 'No confirmed bookings for this show.'
+        : `<b>${refs.length} confirmed booking(s):</b> ${esc(refs.join(', '))}`);
+    } catch (e) { show('changeResult', 'err', esc(e.message)); }
+  }
+
+  function changeSummary(r) {
+    let html = `<b>${r.changeType}:</b> show #${r.showId} (${esc(r.movieName)}) ` +
+      (r.newStartTime ? `moved from ${fmt(r.oldStartTime)} to ${fmt(r.newStartTime)}` : `on ${fmt(r.oldStartTime)}`) +
+      `.<br>${esc(r.message)}<br>Affected bookings: ${r.affectedBookings.length ? esc(r.affectedBookings.join(', ')) : 'none'}`;
+    if (r.refunds && r.refunds.length) {
+      html += `<br>Refunds: ` + r.refunds.map(x => `${esc(x.bookingReference)} ${x.refundPercent}% = ${rm(x.refundAmount)}`).join('; ');
+    }
+    if (r.refundFailures && r.refundFailures.length) {
+      html += `<br>Refund problems: ${esc(r.refundFailures.join('; '))}`;
+    }
+    html += `<br>Customer alerts sent: ${r.notificationsSent}, skipped: ${r.notificationsSkipped}` +
+      (r.notificationsSkipped ? ' (Module 3 not available yet)' : '');
+    return html;
+  }
+
+  async function cancelShow() {
+    if (!confirm(`Cancel show #${showId()}? Every confirmed booking will be refunded 100%.`)) return;
+    try {
+      const r = await call('POST', `/shows/${showId()}/cancel`, {
+        reason: $('changeReason').value, requestedByUserId: staff()
+      });
+      show('changeResult', 'ok', changeSummary(r));
+      await refreshAll();
+    } catch (e) { show('changeResult', 'err', esc(e.message)); }
+  }
+
+  async function rescheduleShow() {
+    try {
+      const r = await call('POST', `/shows/${showId()}/reschedule`, {
+        newStartTime: toIso($('newStart').value),
+        bufferMinutes: Number($('bufferMin').value),
+        reason: $('changeReason').value || null,
+        requestedByUserId: staff()
+      });
+      show('changeResult', 'ok', changeSummary(r));
+      $('dateSel').value = r.newStartTime.substring(0, 10);
+      await refreshAll();
+    } catch (e) { show('changeResult', 'err', esc(e.message)); }
+  }
+
+  async function showChanges() {
+    try {
+      const rows = await call('GET', `/shows/${showId()}/changes`);
+      show('changeResult', '', rows.length === 0 ? 'This show has never been cancelled or moved.' :
+        `<table><tr><th>When</th><th>Change</th><th>Old start</th><th>New start</th><th>Reason</th><th>Bookings</th><th>Refunds</th></tr>` +
+        rows.map(c => `<tr><td>${fmt(c.changedAt)}</td><td>${c.changeType}</td><td>${fmt(c.oldStartTime)}</td>` +
+          `<td>${fmt(c.newStartTime)}</td><td>${esc(c.reason || '')}</td><td>${c.affectedBookings}</td>` +
+          `<td>${c.refundsIssued}</td></tr>`).join('') + `</table>`);
+    } catch (e) { show('changeResult', 'err', esc(e.message)); }
+  }
+
+  // ---------- M2.5 ----------
+  async function loadOccupancy() {
+    try {
+      const o = await call('GET', `/shows/${showId()}/occupancy`);
+      show('occupancyBox', '',
+        `<b>Show #${o.showId} — ${esc(o.movieName)}</b> <span class="status ${o.showStatus}">${o.showStatus}</span>` +
+        `<div class="bar"><div style="width:${Math.min(100, o.occupancyPercent)}%"></div></div>` +
+        `<b>${o.occupancyPercent}%</b> occupied · level <b>${o.occupancyLevel}</b>` +
+        `<div class="stats">` +
+        stat(o.totalSeats, 'Total seats') + stat(o.blockedSeats, 'Blocked') + stat(o.sellableSeats, 'Sellable') +
+        stat(o.bookedSeats, 'Booked') + stat(o.heldSeats, 'Held') + stat(rm(o.confirmedRevenue), 'Confirmed revenue') +
+        `</div><span class="muted">Occupancy = booked ÷ sellable seats (blocked seats cannot be sold).</span>`);
+    } catch (e) { show('occupancyBox', 'err', esc(e.message)); }
+  }
+
+  async function loadUtilisation() {
+    try {
+      const u = await call('GET', `/theaters/${$('hallSel').value}/utilisation?date=${$('dateSel').value}`);
+      show('utilBox', '',
+        `<b>${esc(u.theaterName)} on ${u.date}</b> (open ${esc(u.openingHours)})` +
+        `<div class="bar"><div style="width:${Math.min(100, u.utilisationPercent)}%"></div></div>` +
+        `<b>${u.utilisationPercent}%</b> of opening hours spent screening · average occupancy <b>${u.averageOccupancyPercent}%</b>` +
+        `<div class="stats">` +
+        stat(u.showCount, 'Shows') + stat(u.cancelledShows, 'Cancelled') + stat(u.screeningMinutes + ' min', 'Screening') +
+        stat(u.cleaningMinutes + ' min', 'Cleaning') + stat(u.idleMinutes + ' min', 'Idle') +
+        `</div>` +
+        (u.shows.length ? `<table><tr><th>Show</th><th>Movie</th><th>Start</th><th>Occupancy</th></tr>` +
+          u.shows.map(s => `<tr><td>#${s.showId}</td><td>${esc(s.movieName)}</td><td>${fmt(s.startTime)}</td>` +
+            `<td>${s.occupancyPercent}%</td></tr>`).join('') + `</table>` : ''));
+    } catch (e) { show('utilBox', 'err', esc(e.message)); }
+  }
+
+  const stat = (n, t) => `<div class="stat"><div class="n">${esc(n)}</div><div class="t">${esc(t)}</div></div>`;
+
+  // ---------- start-up ----------
+  $('hallSel').addEventListener('change', () => { fillShows(); loadSchedule(); loadSeatMap(); });
+  $('dateSel').addEventListener('change', loadSchedule);
+  $('showSel').addEventListener('change', () => {
+    loadSeatMap();
+    const s = overview.shows.find(x => x.showId === showId());
+    if (s) { $('dateSel').value = s.startTime.substring(0, 10); loadSchedule(); }
+  });
+
+  (async function init() {
+    const today = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    $('dateSel').value = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+    const next = new Date(today.getTime() + 3 * 24 * 3600 * 1000);
+    $('startAt').value = `${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}T14:00`;
+    await refreshAll();
+    const first = overview.shows.find(s => s.showId === showId());
+    if (first) { $('dateSel').value = first.startTime.substring(0, 10); await loadSchedule(); }
+  })();
+</script>
+</body>
+</html>

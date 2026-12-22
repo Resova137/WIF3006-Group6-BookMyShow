@@ -170,7 +170,19 @@ public class HallOperationsServiceImpl implements HallOperationsService {
     @Transactional
     public ScheduledShowResponse scheduleShow(ScheduleShowRequest request) {
         requireStaff(request.getRequestedByUserId());
+        return createShow(request);
+    }
 
+    /**
+     * Same as scheduleShow but without the staff check; used only by Module2DataInitializer
+     * to load the demo data at start-up (there is no staff user at that point).
+     */
+    @Transactional
+    public ScheduledShowResponse scheduleShowAsSystem(ScheduleShowRequest request) {
+        return createShow(request);
+    }
+
+    private ScheduledShowResponse createShow(ScheduleShowRequest request) {
         Theater theater = getTheater(request.getTheaterId());
         Movie movie = getMovie(request.getMovieId());
         validateStartTime(request.getStartTime());
@@ -282,6 +294,16 @@ public class HallOperationsServiceImpl implements HallOperationsService {
     @Transactional
     public SeatBlockResponse changeSeatBlocks(int showId, SeatBlockRequest request) {
         requireStaff(request.getRequestedByUserId());
+        return applySeatBlocks(showId, request);
+    }
+
+    /** Same as changeSeatBlocks but without the staff check; used only by Module2DataInitializer. */
+    @Transactional
+    public SeatBlockResponse changeSeatBlocksAsSystem(int showId, SeatBlockRequest request) {
+        return applySeatBlocks(showId, request);
+    }
+
+    private SeatBlockResponse applySeatBlocks(int showId, SeatBlockRequest request) {
         Show show = getShow(showId);
         List<String> seats = normaliseSeats(request.getSeatNos());
         LocalDateTime now = LocalDateTime.now(clock);
@@ -862,6 +884,54 @@ public class HallOperationsServiceImpl implements HallOperationsService {
                 .averageOccupancyPercent(average)
                 .shows(lines)
                 .build();
+    }
+
+    // =====================================================================
+    // Demo page support
+    // =====================================================================
+
+    /** Halls, movies and shows for the Module 2 demo page's drop-down lists. */
+    @Transactional(readOnly = true)
+    public Map<String, Object> getOverview() {
+        List<Map<String, Object>> halls = theaterRepository.findAll().stream()
+                .sorted(Comparator.comparingInt(Theater::getId))
+                .map(t -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("theaterId", t.getId());
+                    m.put("name", t.getName());
+                    m.put("location", t.getLocation());
+                    m.put("seatCount", t.getTheaterSeatList() == null ? 0 : t.getTheaterSeatList().size());
+                    return m;
+                })
+                .toList();
+        List<Map<String, Object>> movies = movieRepository.findAll().stream()
+                .sorted(Comparator.comparingInt(Movie::getId))
+                .map(mv -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("movieId", mv.getId());
+                    m.put("name", mv.getMovieName());
+                    m.put("durationMinutes", durationOf(mv));
+                    return m;
+                })
+                .toList();
+        List<Map<String, Object>> shows = hallShowRepository.findAll().stream()
+                .filter(this::hasStartTime)
+                .sorted(Comparator.comparing(this::startOf))
+                .map(sh -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("showId", sh.getId());
+                    m.put("theaterId", sh.getTheater() == null ? null : sh.getTheater().getId());
+                    m.put("movieName", sh.getMovie() == null ? null : sh.getMovie().getMovieName());
+                    m.put("startTime", startOf(sh));
+                    m.put("status", statusOf(sh.getId()));
+                    return m;
+                })
+                .toList();
+        Map<String, Object> overview = new LinkedHashMap<>();
+        overview.put("halls", halls);
+        overview.put("movies", movies);
+        overview.put("shows", shows);
+        return overview;
     }
 
     // =====================================================================

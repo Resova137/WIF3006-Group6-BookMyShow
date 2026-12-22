@@ -131,4 +131,10 @@ public class HallOperationsController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         return hallOperationsService.getHallUtilisation(theaterId, date);
     }
+
+    @GetMapping("/overview")
+    @Operation(summary = "Demo page support: halls, movies and shows (with status) for drop-down lists")
+    public Map<String, Object> getOverview() {
+        return hallOperationsService.getOverview();
+    }
 }

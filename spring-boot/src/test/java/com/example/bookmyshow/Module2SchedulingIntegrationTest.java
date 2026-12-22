@@ -32,6 +32,7 @@ import java.util.Date;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -188,6 +189,15 @@ class Module2SchedulingIntegrationTest {
         ScheduleShowRequest emptyHall = request(existingStart.plusHours(3));
         emptyHall.setTheaterId(theaterRepository.save(newHall("M2 Empty Hall", false)).getId());
         postShow(emptyHall, 400, "NO_SEATS");
+    }
+
+    @Test
+    void tcM201g_overviewListsHallsMoviesAndShowsForTheDemoPage() throws Exception {
+        mockMvc.perform(get("/api/v1/module2/overview"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.halls").isArray())
+                .andExpect(jsonPath("$.movies").isArray())
+                .andExpect(jsonPath("$.shows[?(@.showId == " + existingShowId + ")].status").value("SCHEDULED"));
     }
 
     // ----- helpers -----
