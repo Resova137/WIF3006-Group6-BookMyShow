@@ -1,19 +1,23 @@
 package com.example.bookmyshow;
 
+import com.example.bookmyshow.module2.api.HallOperationsService;
 import com.example.bookmyshow.module3.model.NotificationLog;
 import com.example.bookmyshow.module3.model.WaitlistEntry;
 import com.example.bookmyshow.module3.repository.NotificationLogRepository;
 import com.example.bookmyshow.module3.repository.WaitlistEntryRepository;
 import com.example.bookmyshow.module3.service.NotificationAnalyticsServiceImpl;
+import com.example.bookmyshow.module4.model.BookingOrder;
 import com.example.bookmyshow.module4.repository.BookingOrderRepository;
 import com.example.bookmyshow.module5.api.AuthLoyaltyService;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.Mockito;
 import org.springframework.beans.factory.ObjectProvider;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -29,7 +33,8 @@ class NotificationAnalyticsServiceTest {
     private ObjectProvider<BookingOrderRepository> bookingOrderRepoProvider;
     private ObjectProvider<AuthLoyaltyService> authLoyaltyServiceProvider;
     private NotificationAnalyticsServiceImpl service;
-
+    private ObjectProvider<HallOperationsService> hallOperationsServiceProvider;
+    
     @SuppressWarnings("unchecked")
     @BeforeEach
     void setUp() {
@@ -37,14 +42,16 @@ class NotificationAnalyticsServiceTest {
         waitlistEntryRepository = mock(WaitlistEntryRepository.class);
         bookingOrderRepoProvider = mock(ObjectProvider.class);
         authLoyaltyServiceProvider = mock(ObjectProvider.class);
+        hallOperationsServiceProvider = mock(ObjectProvider.class);
 
         service = new NotificationAnalyticsServiceImpl(
                 notificationLogRepository,
                 waitlistEntryRepository,
                 bookingOrderRepoProvider,
-                authLoyaltyServiceProvider
+                authLoyaltyServiceProvider,
+                hallOperationsServiceProvider
         );
-    }
+}
 
     @Test
     void dispatchSimulatedNotification_savesSandboxLog() {
@@ -130,4 +137,111 @@ class NotificationAnalyticsServiceTest {
         String pdf = new String(pdfBytes, StandardCharsets.US_ASCII);
         assertTrue(pdf.startsWith("%PDF-1.4"));
     }
+
+
+@Test
+void getBoxOfficeAnalytics_calculatesAverageOccupancyForUniqueShows() {
+    BookingOrderRepository bookingRepository = mock(BookingOrderRepository.class);
+    HallOperationsService hallService = mock(HallOperationsService.class);
+
+    when(bookingOrderRepoProvider.getIfAvailable()).thenReturn(bookingRepository);
+    when(hallOperationsServiceProvider.getIfAvailable()).thenReturn(hallService);
+
+    BookingOrder booking1 = mock(BookingOrder.class);
+    when(booking1.getShowId()).thenReturn(101);
+    when(booking1.getCreatedAt()).thenReturn(LocalDateTime.of(2026, 12, 10, 10, 0));
+    when(booking1.getTotalPaid()).thenReturn(new BigDecimal("100.00"));
+    when(booking1.getMovieName()).thenReturn("Movie A");
+    when(booking1.getTheaterName()).thenReturn("Hall A");
+
+    BookingOrder booking2 = mock(BookingOrder.class);
+    when(booking2.getShowId()).thenReturn(101);
+    when(booking2.getCreatedAt()).thenReturn(LocalDateTime.of(2026, 12, 10, 11, 0));
+    when(booking2.getTotalPaid()).thenReturn(new BigDecimal("100.00"));
+    when(booking2.getMovieName()).thenReturn("Movie A");
+    when(booking2.getTheaterName()).thenReturn("Hall A");
+
+    BookingOrder booking3 = mock(BookingOrder.class);
+    when(booking3.getShowId()).thenReturn(102);
+    when(booking3.getCreatedAt()).thenReturn(LocalDateTime.of(2026, 12, 11, 10, 0));
+    when(booking3.getTotalPaid()).thenReturn(new BigDecimal("200.00"));
+    when(booking3.getMovieName()).thenReturn("Movie B");
+    when(booking3.getTheaterName()).thenReturn("Hall B");
+
+    when(bookingRepository.findAllByOrderByCreatedAtDesc())
+            .thenReturn(List.of(booking1, booking2, booking3));
+
+    when(hallService.calculateHallOccupancyRate(101)).thenReturn(80.0);
+    when(hallService.calculateHallOccupancyRate(102)).thenReturn(60.0);
+
+    Map<String, Object> result = service.getBoxOfficeAnalytics(
+            LocalDate.of(2026, 12, 1),
+            LocalDate.of(2026, 12, 31),
+            null,
+            null
+    );
+
+    assertEquals("OK", result.get("status"));
+    assertEquals(true, result.get("occupancyAvailable"));
+    assertEquals(70.0, result.get("averageOccupancyRate"));
+    assertEquals(2, result.get("occupancyShowCount"));
+
+    verify(hallService, times(1)).calculateHallOccupancyRate(101);
+    verify(hallService, times(1)).calculateHallOccupancyRate(102);
+}
+
+@Test
+void getBoxOfficeAnalytics_handlesNoBookingRecords() {
+    BookingOrderRepository bookingRepository = mock(BookingOrderRepository.class);
+    HallOperationsService hallService = mock(HallOperationsService.class);
+
+    when(bookingOrderRepoProvider.getIfAvailable()).thenReturn(bookingRepository);
+    when(hallOperationsServiceProvider.getIfAvailable()).thenReturn(hallService);
+    when(bookingRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of());
+
+    Map<String, Object> result = service.getBoxOfficeAnalytics(
+            LocalDate.of(2026, 12, 1),
+            LocalDate.of(2026, 12, 31),
+            null,
+            null
+    );
+
+    assertEquals("OK", result.get("status"));
+    assertEquals(false, result.get("occupancyAvailable"));
+    assertNull(result.get("averageOccupancyRate"));
+    assertEquals(0, result.get("occupancyShowCount"));
+
+    verifyNoInteractions(hallService);
+}
+
+@Test
+void getBoxOfficeAnalytics_handlesUnavailableM2Service() {
+    BookingOrderRepository bookingRepository = mock(BookingOrderRepository.class);
+
+    when(bookingOrderRepoProvider.getIfAvailable()).thenReturn(bookingRepository);
+    when(hallOperationsServiceProvider.getIfAvailable()).thenReturn(null);
+
+    BookingOrder booking = mock(BookingOrder.class);
+    when(booking.getShowId()).thenReturn(101);
+    when(booking.getCreatedAt()).thenReturn(LocalDateTime.of(2026, 12, 10, 10, 0));
+    when(booking.getTotalPaid()).thenReturn(new BigDecimal("150.00"));
+    when(booking.getMovieName()).thenReturn("Movie A");
+    when(booking.getTheaterName()).thenReturn("Hall A");
+
+    when(bookingRepository.findAllByOrderByCreatedAtDesc())
+            .thenReturn(List.of(booking));
+
+    Map<String, Object> result = service.getBoxOfficeAnalytics(
+            LocalDate.of(2026, 12, 1),
+            LocalDate.of(2026, 12, 31),
+            null,
+            null
+    );
+
+    assertEquals("OK", result.get("status"));
+    assertEquals(150.0, result.get("totalRevenue"));
+    assertEquals(false, result.get("occupancyAvailable"));
+    assertNull(result.get("averageOccupancyRate"));
+    assertEquals(0, result.get("occupancyShowCount"));
+}
 }
