@@ -45,4 +45,12 @@ public interface HallAdminOperations {
 
     /** M2.2 Block and unblock history of a show, newest first. Same as GET /shows/{id}/seat-blocks/history. */
     List<Map<String, Object>> getSeatBlockHistory(int showId);
+
+    // ---------- M2.3 Dynamic pricing ----------
+
+    /** M2.3 Price breakdown for one seat (base price, rules applied, final price). Same as GET /pricing/quote. */
+    Map<String, Object> getPriceQuote(int showId, String seatNo, LocalDateTime bookingTime);
+
+    /** M2.3 The pricing rules in force right now (they can be changed live through ConfigAdmin). */
+    Map<String, Object> getPricingRules();
 }
