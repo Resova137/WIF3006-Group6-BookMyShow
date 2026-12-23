@@ -13,7 +13,7 @@ This repository contains Group 6's dual component-model implementation of **Book
 | Module | Owner (Matric No.) | GitHub | Branch | 5 Approved Non-CRUD Use Cases | Current Status |
 | --- | --- | --- | --- | --- | --- |
 | **Module 1** | Abdul Hafiz Bin Abdul Rahim (`22001157`) | `@Hbdvddndl` | `feature/module-1` | Multi-criteria search, verified reviews & weighted rating, recommendations, watchlist alerts, age-rating (`U/P12/16/18`) validation | **Spring Boot implemented & merged to `main` (PR #1, M1.1–M1.5, 21/21 tests)**; OSGi bundle `module1-discovery` pending |
-| **Module 2** | Elysia Yung Shi Xi (`23004935`) | `@elysiayunggg` | `feature/module-2` | Showtime conflict & cleaning buffer, interactive seat map blocking, dynamic pricing, cancellation/rescheduling impact, hall utilisation | **Spring Boot implemented & merged to `main` (PR #2, M2.1–M2.5, demo page `/module2.html`, 30/30 tests)**; OSGi bundle `module2-hall` pending |
+| **Module 2** | Elysia Yung Shi Xi (`23004935`) | `@elysiayunggg` | `feature/module-2` | Showtime conflict & cleaning buffer, interactive seat map blocking, dynamic pricing, cancellation/rescheduling impact, hall utilisation | **Spring Boot merged to `main` (PR #2, M2.1–M2.5, demo page `/module2.html`, 30/30 tests); OSGi bundle `module2-hall` implemented (M2.1–M2.5, `m2:` Gogo commands, 32/32 unit tests + live Module 2 + Module 4 Felix IT)** |
 | **Module 3** | Lim Qian Hui (`22091617`) | `@qianhui04` | `feature/module-3` | Pluggable simulated notification dispatcher, sold-out waitlist & auto-alert, box-office analytics, demand/cancellation trends, CSV/PDF export | Pure interface slot ready |
 | **Module 4** | **Niu Bingkun (`22090512`, Leader)** | `@Resova137` | `main` | **M4.1** Timed seat hold & concurrency guard, **M4.2** Promo engine, **M4.3** Simulated checkout (`CARD/FPX/EWALLET`, optional `pointsToRedeem`) & offline ZXing QR, **M4.4** Tiered refund (`80%/50%/0%` or `100%` cinema-initiated) & seat release, **M4.5** F&B combo bundling (`ShowSeat.isFoodAttached`) | **Implemented & verified on `main` (Spring Boot + OSGi, 17/17 M4 SB + 5/5 OSGi tests, incl. live M1/M2 integration & optional M3/M5 hooks)** |
 | **Module 5** | Sanchay A/L Ravindran (`24004588`) | `@SanchayCodes05` | `feature/module-5` | Registration & hashed JWT login, RBAC (`Admin/Cinema Staff/Customer`), loyalty accrual & tier upgrade, points redemption, account deactivation & audit log | Pure interface slot ready |
@@ -36,9 +36,10 @@ WIF3006-Group6-BookMyShow/
 │       └── module2.html                                 # Interactive Module 2 Hall Operations & Pricing demo Web UI
 ├── osgi/                         # Apache Felix OSGi R8 multi-bundle Maven project (Java 17 bytecode)
 │   ├── bookmyshow-api/           # Exported service contracts & DTOs (BSN: com.group6.bms.osgi.api)
+│   ├── module2-hall/             # Module 2 Private-Package DS provider + own H2 tables + ConfigAdmin + m2: Gogo commands (BSN: com.group6.bms.osgi.module2-hall)
 │   ├── module4-booking/          # Private-Package DS provider + H2 JdbcDataSource + ConfigAdmin (BSN: com.group6.bms.osgi.module4-booking)
 │   ├── demo-cli/                 # Dynamic @Reference Gogo shell commands scope "bms" (BSN: com.group6.bms.osgi.demo-cli)
-│   └── osgi-runtime/             # Apache Felix 7.0.5 runtime distribution, run-felix.ps1 & FelixContainerIT
+│   └── osgi-runtime/             # Apache Felix 7.0.5 runtime distribution, run-felix.ps1 / run-felix.sh & FelixContainerIT
 ├── docs/
 │   ├── uml/                      # Draw.io source files (.drawio) and exported PNGs (Figures 5.1, 5.2, 5.3)
 │   ├── evidence/                 # Verified live screenshots & unedited Felix console transcripts
@@ -75,11 +76,15 @@ cd spring-boot
 ```powershell
 cd osgi
 
-# Build all OSGi bundles, stage Felix distribution and run embedded FelixContainerIT (5/5 IT: Bundle.ACTIVE + hot-plug + ConfigAdmin + UAT-03)
+# Build all OSGi bundles, stage Felix distribution and run embedded FelixContainerIT (6/6 IT: Bundle.ACTIVE + hot-plug + ConfigAdmin + UAT-03 + live Module 2 + Module 4)
 .\mvnw.cmd clean verify
 
 # Launch interactive Apache Felix Gogo shell
 .\osgi-runtime\run-felix.ps1
+
+# macOS / Linux equivalent
+./mvnw clean verify
+./osgi-runtime/run-felix.sh
 ```
 
 Inside the `g!` Apache Felix prompt:
@@ -94,6 +99,8 @@ stop <module4-id>         # Dynamic hot-unplug of Module 4 bundle
 bms:status                # Confirm graceful [DEGRADED] response
 start <module4-id>        # Dynamic hot-recovery
 bms:status                # Confirm [ONLINE] rebinding
+m2:help                   # Module 2 commands (Elysia): m2:status, m2:seatmap 1, m2:block 1 1A MAINTENANCE,
+                          #   m2:price 2 2A, m2:occupancy 1, m2:reconfig weekendSurchargePercent 30, m2:cancel 1 "Projector failure"
 stop 0                    # Clean shutdown
 ```
 
