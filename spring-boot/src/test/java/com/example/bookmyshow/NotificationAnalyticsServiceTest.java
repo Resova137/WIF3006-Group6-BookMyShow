@@ -1,0 +1,133 @@
+package com.example.bookmyshow;
+
+import com.example.bookmyshow.module3.model.NotificationLog;
+import com.example.bookmyshow.module3.model.WaitlistEntry;
+import com.example.bookmyshow.module3.repository.NotificationLogRepository;
+import com.example.bookmyshow.module3.repository.WaitlistEntryRepository;
+import com.example.bookmyshow.module3.service.NotificationAnalyticsServiceImpl;
+import com.example.bookmyshow.module4.repository.BookingOrderRepository;
+import com.example.bookmyshow.module5.api.AuthLoyaltyService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+import org.springframework.beans.factory.ObjectProvider;
+
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+class NotificationAnalyticsServiceTest {
+
+    private NotificationLogRepository notificationLogRepository;
+    private WaitlistEntryRepository waitlistEntryRepository;
+    private ObjectProvider<BookingOrderRepository> bookingOrderRepoProvider;
+    private ObjectProvider<AuthLoyaltyService> authLoyaltyServiceProvider;
+    private NotificationAnalyticsServiceImpl service;
+
+    @SuppressWarnings("unchecked")
+    @BeforeEach
+    void setUp() {
+        notificationLogRepository = mock(NotificationLogRepository.class);
+        waitlistEntryRepository = mock(WaitlistEntryRepository.class);
+        bookingOrderRepoProvider = mock(ObjectProvider.class);
+        authLoyaltyServiceProvider = mock(ObjectProvider.class);
+
+        service = new NotificationAnalyticsServiceImpl(
+                notificationLogRepository,
+                waitlistEntryRepository,
+                bookingOrderRepoProvider,
+                authLoyaltyServiceProvider
+        );
+    }
+
+    @Test
+    void dispatchSimulatedNotification_savesSandboxLog() {
+        when(notificationLogRepository.save(any(NotificationLog.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        Map<String, Object> result = service.dispatchSimulatedNotification(
+                1, "email", "now_showing", "Dune is now showing!"
+        );
+
+        assertEquals("EMAIL", result.get("channel"));
+        assertEquals("NOW_SHOWING", result.get("eventType"));
+        assertEquals("SIMULATED_SENT", result.get("status"));
+        assertTrue(result.get("message").toString().contains("[SIMULATED / SANDBOX]"));
+        verify(notificationLogRepository, times(1)).save(any(NotificationLog.class));
+    }
+
+    @Test
+    void joinWaitlist_enrolsNewUser() {
+        when(waitlistEntryRepository.findByUserIdAndShowIdAndStatus(1, 10, "WAITING"))
+                .thenReturn(Optional.empty());
+        when(waitlistEntryRepository.save(any(WaitlistEntry.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        Map<String, Object> result = service.joinWaitlist(1, 10);
+
+        assertEquals(1, result.get("userId"));
+        assertEquals(10, result.get("showId"));
+        assertEquals("WAITING", result.get("status"));
+        assertEquals(false, result.get("alreadyEnrolled"));
+    }
+
+    @Test
+    void notifyWaitlistOnSeatRelease_notifiesWaitingUsersAndDispatchesAlert() {
+        WaitlistEntry entry = new WaitlistEntry(2, 10);
+        when(waitlistEntryRepository.findByShowIdAndStatusOrderByJoinedAtAsc(10, "WAITING"))
+                .thenReturn(List.of(entry));
+        when(waitlistEntryRepository.save(any(WaitlistEntry.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+        when(notificationLogRepository.save(any(NotificationLog.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        List<Map<String, Object>> alerts =
+                service.notifyWaitlistOnSeatRelease(10, 1);
+        assertEquals(1, alerts.size());
+        assertEquals("NOTIFIED", entry.getStatus());
+        assertEquals("SEAT_RELEASE", alerts.get(0).get("eventType"));
+    }
+
+    @Test
+    void getBoxOfficeAnalytics_handlesMissingBookingRepoGracefully() {
+        when(bookingOrderRepoProvider.getIfAvailable()).thenReturn(null);
+
+        Map<String, Object> result = service.getBoxOfficeAnalytics(
+                LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31), null, null
+        );
+
+        assertEquals("booking data unavailable", result.get("status"));
+        assertEquals(0.0, result.get("totalRevenue"));
+    }
+
+    @Test
+    void getDemandAndCancellationTrends_handlesMissingBookingRepoGracefully() {
+        when(bookingOrderRepoProvider.getIfAvailable()).thenReturn(null);
+
+        Map<String, Object> result = service.getDemandAndCancellationTrends(
+                LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31)
+        );
+
+        assertEquals("booking data unavailable", result.get("status"));
+        assertEquals("N/A", result.get("peakHour"));
+    }
+
+    @Test
+    void exportBoxOfficeReport_generatesCsvAndPdfBytes() {
+        when(bookingOrderRepoProvider.getIfAvailable()).thenReturn(null);
+
+        byte[] csvBytes = service.exportBoxOfficeReport("csv", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31));
+        String csv = new String(csvBytes, StandardCharsets.UTF_8);
+        assertTrue(csv.contains("FromDate,ToDate,Status"));
+
+        byte[] pdfBytes = service.exportBoxOfficeReport("pdf", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31));
+        String pdf = new String(pdfBytes, StandardCharsets.US_ASCII);
+        assertTrue(pdf.startsWith("%PDF-1.4"));
+    }
+}
