@@ -33,6 +33,17 @@ final class FakeModules {
         return new ShowInfo(showId, movie, theater, start, 0, seats);
     }
 
+    /** Same show, with some seats held by a customer in checkout. */
+    static ShowInfo withHeld(ShowInfo show, String... heldSeats) {
+        List<String> held = List.of(heldSeats);
+        List<SeatInfo> seats = show.seats().stream()
+                .map(s -> new SeatInfo(s.seatNo(), s.seatType(), s.price(), s.available(),
+                        held.contains(s.seatNo()), s.foodAttached()))
+                .toList();
+        return new ShowInfo(show.showId(), show.movieName(), show.theaterName(), show.showDateTime(),
+                show.hoursUntilShow(), seats);
+    }
+
     /** Fake Module 4: returns the shows and bookings the test gives it, and records cancellations. */
     static final class FakeModule4 implements BookingLifecycleService {
         final List<ShowInfo> shows = new CopyOnWriteArrayList<>();

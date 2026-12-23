@@ -33,4 +33,16 @@ public interface HallAdminOperations {
 
     /** M2.1 One hall's shows on a date, with end times and cleaning gaps. */
     List<Map<String, Object>> getHallSchedule(int hallId, LocalDate date);
+
+    // ---------- M2.2 Seat map and seat blocking ----------
+
+    /** M2.2 Block (MAINTENANCE / VIP) or unblock seats. All-or-nothing. Same as POST /shows/{id}/seat-blocks. */
+    Map<String, Object> changeSeatBlocks(int showId, List<String> seatNos, String reason, String note,
+                                         boolean blocked, Integer requestedByUserId);
+
+    /** M2.2 Every seat of a show with its state, grouped by row. Same as GET /shows/{id}/seat-map. */
+    Map<String, Object> getSeatMap(int showId);
+
+    /** M2.2 Block and unblock history of a show, newest first. Same as GET /shows/{id}/seat-blocks/history. */
+    List<Map<String, Object>> getSeatBlockHistory(int showId);
 }

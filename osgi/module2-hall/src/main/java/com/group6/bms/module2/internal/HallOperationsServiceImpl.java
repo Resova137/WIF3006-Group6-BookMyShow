@@ -33,8 +33,10 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -181,6 +183,19 @@ public class HallOperationsServiceImpl implements HallOperationsService, HallAdm
                         premium_price INT NOT NULL,
                         status VARCHAR(20) NOT NULL,
                         source VARCHAR(10) NOT NULL
+                    )""");
+            st.execute("""
+                    CREATE TABLE IF NOT EXISTS m2_seat_blocks (
+                        id INT AUTO_INCREMENT PRIMARY KEY,
+                        show_id INT NOT NULL,
+                        seat_no VARCHAR(16) NOT NULL,
+                        reason VARCHAR(20) NOT NULL,
+                        note VARCHAR(255),
+                        active BOOLEAN NOT NULL,
+                        blocked_at TIMESTAMP NOT NULL,
+                        blocked_by INT,
+                        unblocked_at TIMESTAMP,
+                        unblocked_by INT
                     )""");
             try (ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM m2_halls")) {
                 rs.next();
@@ -344,18 +359,339 @@ public class HallOperationsServiceImpl implements HallOperationsService, HallAdm
     }
 
     // =====================================================================
-    // M2.2 - M2.5: built in the next steps
+    // M2.2 Interactive seat map with maintenance or VIP seat blocking
     // =====================================================================
 
-    @Override
-    public Map<String, Object> updateSeatBlockStatus(int showId, List<String> seatNos, String blockReason, boolean blocked) {
-        throw new UnsupportedOperationException("M2.2 seat blocking is not built yet in the OSGi bundle.");
-    }
+    /** Why a seat is taken off sale. */
+    enum BlockReason { MAINTENANCE, VIP }
 
+    /**
+     * Interface method called by Module 4 before every seat hold and again at checkout (Gap 7).
+     * It only answers yes or no and never throws for an ordinary seat.
+     * It reads Module 2's own table only (no call back into Module 4, no lock), so it is safe
+     * even though Module 4 calls it while holding its own booking lock.
+     */
     @Override
     public boolean isSeatBlocked(int showId, String seatNo) {
-        return false; // M2.2 not built yet: no seat is blocked
+        if (seatNo == null || seatNo.isBlank()) {
+            return false;
+        }
+        // M2.4: every seat of a cancelled show counts as blocked, so Module 4 refuses new holds
+        if (findShow(showId).map(s -> "CANCELLED".equals(s.status())).orElse(false)) {
+            return true;
+        }
+        return activeBlocks(showId).containsKey(normaliseSeat(seatNo));
     }
+
+    /** Interface method for other modules: same rules as the staff command, answer as a map. */
+    @Override
+    public Map<String, Object> updateSeatBlockStatus(int showId, List<String> seatNos, String blockReason, boolean blocked) {
+        return changeSeatBlocks(showId, seatNos, blockReason, null, blocked, null);
+    }
+
+    /**
+     * M2.2 Block or unblock seats for one show. All-or-nothing: if any seat breaks a rule, nothing changes.
+     * Blocking rules: valid reason, show not cancelled or started, seat not booked, not held, not already blocked.
+     * Unblocking rule: every seat must currently be blocked.
+     */
+    @Override
+    public Map<String, Object> changeSeatBlocks(int showId, List<String> seatNos, String reason, String note,
+                                                boolean blocked, Integer requestedByUserId) {
+        requireStaff(requestedByUserId);
+        ScheduledShow show = requireShow(showId);
+        List<String> seats = normaliseSeats(seatNos);
+        LocalDateTime now = LocalDateTime.now(clock);
+        Map<String, SeatView> seatsByNo = seatsOf(show); // may call Module 4, so done before our lock
+
+        List<String> missing = seats.stream().filter(s -> !seatsByNo.containsKey(s)).toList();
+        if (!missing.isEmpty()) {
+            throw new IllegalArgumentException("INVALID_SEAT_NO: Seat(s) " + String.join(", ", missing)
+                    + " do not exist for show " + showId + ".");
+        }
+
+        writeLock.lock();
+        try {
+            Set<String> alreadyBlocked = activeBlocks(showId).keySet();
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("showId", showId);
+            result.put("seatNos", seats);
+
+            if (blocked) {
+                BlockReason why = parseReason(reason);
+                if (!show.isActive()) {
+                    throw new IllegalArgumentException("SHOW_CANCELLED: Show " + showId + " is cancelled.");
+                }
+                if (!show.start().isAfter(now)) {
+                    throw new IllegalArgumentException("SHOW_STARTED: Show " + showId
+                            + " has already started, so its seats can no longer be blocked.");
+                }
+                List<String> booked = seats.stream().filter(s -> seatsByNo.get(s).booked()).toList();
+                if (!booked.isEmpty()) {
+                    throw new IllegalStateException("SEAT_ALREADY_BOOKED: Seat(s) " + String.join(", ", booked)
+                            + " are already booked and cannot be blocked.");
+                }
+                List<String> held = seats.stream().filter(s -> seatsByNo.get(s).held()).toList();
+                if (!held.isEmpty()) {
+                    throw new IllegalStateException("SEAT_HELD: Seat(s) " + String.join(", ", held)
+                            + " are being held by a customer in checkout. Try again after the hold ends.");
+                }
+                List<String> duplicates = seats.stream().filter(alreadyBlocked::contains).toList();
+                if (!duplicates.isEmpty()) {
+                    throw new IllegalStateException("ALREADY_BLOCKED: Seat(s) " + String.join(", ", duplicates)
+                            + " are already blocked.");
+                }
+                insertBlocks(showId, seats, why, note, now, requestedByUserId);
+                System.out.println("[OSGi Module 2] Blocked seats " + seats + " (" + why + ") for show " + showId);
+                result.put("action", "BLOCKED");
+                result.put("reason", why.name());
+                result.put("totalBlockedSeats", alreadyBlocked.size() + seats.size());
+                result.put("message", "Blocked " + seats.size() + " seat(s) for " + why.name()
+                        + ". Customers can no longer hold or book them.");
+                return result;
+            }
+
+            List<String> notBlocked = seats.stream().filter(s -> !alreadyBlocked.contains(s)).toList();
+            if (!notBlocked.isEmpty()) {
+                throw new IllegalStateException("NOT_BLOCKED: Seat(s) " + String.join(", ", notBlocked)
+                        + " are not blocked, so they cannot be unblocked.");
+            }
+            releaseBlocks(showId, seats, now, requestedByUserId);
+            System.out.println("[OSGi Module 2] Unblocked seats " + seats + " for show " + showId);
+            result.put("action", "UNBLOCKED");
+            result.put("totalBlockedSeats", alreadyBlocked.size() - seats.size());
+            result.put("message", "Unblocked " + seats.size() + " seat(s). They are on sale again.");
+            return result;
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
+    /** M2.2 Seat map: every seat with its state (BOOKED, BLOCKED_*, HELD or AVAILABLE), grouped by row. */
+    @Override
+    public Map<String, Object> getSeatMap(int showId) {
+        ScheduledShow show = requireShow(showId);
+        Hall hall = requireHall(show.hallId());
+        LocalDateTime now = LocalDateTime.now(clock);
+        Map<String, SeatView> seats = seatsOf(show);
+        Map<String, String[]> blocks = activeBlocks(showId); // seatNo -> {reason, note}
+        boolean onSale = show.isActive() && now.isBefore(show.start());
+
+        Map<String, List<Map<String, Object>>> byRow = new LinkedHashMap<>();
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        seats.values().stream()
+                .sorted(Comparator.comparingInt((SeatView v) -> rowNumber(v.seatNo())).thenComparing(SeatView::seatNo))
+                .forEach(seat -> {
+                    String[] block = blocks.get(seat.seatNo());
+                    String state;
+                    if (seat.booked()) {
+                        state = "BOOKED";
+                    } else if (block != null) {
+                        state = "BLOCKED_" + block[0];
+                    } else if (seat.held()) {
+                        state = "HELD";
+                    } else {
+                        state = "AVAILABLE";
+                    }
+                    counts.merge(state.startsWith("BLOCKED") ? "BLOCKED" : state, 1, Integer::sum);
+                    Map<String, Object> cell = new LinkedHashMap<>();
+                    cell.put("seatNo", seat.seatNo());
+                    cell.put("seatType", seat.seatType());
+                    cell.put("basePrice", seat.basePrice());
+                    cell.put("currentPrice", "AVAILABLE".equals(state) && onSale
+                            ? calculateDynamicPrice(showId, seat.seatNo(), now) : null);
+                    cell.put("state", state);
+                    cell.put("blockNote", block == null ? null : block[1]);
+                    byRow.computeIfAbsent(String.valueOf(rowNumber(seat.seatNo())), k -> new ArrayList<>()).add(cell);
+                });
+
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("showId", showId);
+        m.put("movieName", show.movieName());
+        m.put("hallName", hall.name());
+        m.put("startTime", show.start());
+        m.put("showStatus", show.isActive() ? "SCHEDULED" : show.status());
+        m.put("totalSeats", seats.size());
+        m.put("availableSeats", counts.getOrDefault("AVAILABLE", 0));
+        m.put("heldSeats", counts.getOrDefault("HELD", 0));
+        m.put("bookedSeats", counts.getOrDefault("BOOKED", 0));
+        m.put("blockedSeats", counts.getOrDefault("BLOCKED", 0));
+        List<Map<String, Object>> rows = new ArrayList<>();
+        byRow.forEach((row, cells) -> {
+            Map<String, Object> r = new LinkedHashMap<>();
+            r.put("row", row);
+            r.put("seats", cells);
+            rows.add(r);
+        });
+        m.put("rows", rows);
+        return m;
+    }
+
+    /** M2.2 Full block and unblock history for a show (audit trail), newest first. */
+    @Override
+    public List<Map<String, Object>> getSeatBlockHistory(int showId) {
+        requireShow(showId);
+        List<Map<String, Object>> history = new ArrayList<>();
+        try (Connection conn = dataSource.getConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT * FROM m2_seat_blocks WHERE show_id = ? ORDER BY blocked_at DESC, id DESC")) {
+            ps.setInt(1, showId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("seatNo", rs.getString("seat_no"));
+                    m.put("reason", rs.getString("reason"));
+                    m.put("note", rs.getString("note"));
+                    m.put("active", rs.getBoolean("active"));
+                    m.put("blockedAt", rs.getTimestamp("blocked_at").toLocalDateTime());
+                    m.put("blockedBy", rs.getObject("blocked_by"));
+                    Timestamp un = rs.getTimestamp("unblocked_at");
+                    m.put("unblockedAt", un == null ? null : un.toLocalDateTime());
+                    m.put("unblockedBy", rs.getObject("unblocked_by"));
+                    history.add(m);
+                }
+            }
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to read seat block history", ex);
+        }
+        return history;
+    }
+
+    /** One seat as Module 2 sees it: booked/held come from Module 4, the layout from the hall. */
+    record SeatView(String seatNo, String seatType, int basePrice, boolean booked, boolean held) {}
+
+    /**
+     * Seats of a show. For a Module 4 show the live seat states come from Module 4's listShows().
+     * For a show Module 2 scheduled itself (or if Module 4 is not running) the seats come from the hall layout.
+     */
+    Map<String, SeatView> seatsOf(ScheduledShow show) {
+        Map<String, SeatView> seats = new LinkedHashMap<>();
+        BookingLifecycleService m4 = this.bookingService;
+        if (m4 != null && "M4".equals(show.source())) {
+            try {
+                for (ShowInfo info : m4.listShows()) {
+                    if (info.showId() == show.showId()) {
+                        for (SeatInfo s : info.seats()) {
+                            seats.put(s.seatNo(), new SeatView(s.seatNo(), s.seatType(), s.price(), !s.available(), s.held()));
+                        }
+                        return seats;
+                    }
+                }
+            } catch (RuntimeException ex) {
+                System.err.println("[OSGi Module 2] Could not read Module 4 seats: " + ex.getMessage());
+            }
+        }
+        Hall hall = requireHall(show.hallId());
+        for (int row = 1; row <= hall.seatRows(); row++) {
+            for (int i = 0; i < hall.seatsPerRow(); i++) {
+                String seatNo = row + String.valueOf((char) ('A' + i));
+                boolean premium = row >= hall.premiumFromRow();
+                seats.put(seatNo, new SeatView(seatNo, premium ? "PREMIUM" : "CLASSIC",
+                        premium ? show.premiumPrice() : show.classicPrice(), false, false));
+            }
+        }
+        return seats;
+    }
+
+    /** Active blocks of a show: seatNo -> {reason, note}. */
+    private Map<String, String[]> activeBlocks(int showId) {
+        Map<String, String[]> blocks = new LinkedHashMap<>();
+        try (Connection conn = dataSource.getConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT seat_no, reason, note FROM m2_seat_blocks WHERE show_id = ? AND active = TRUE")) {
+            ps.setInt(1, showId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    blocks.put(rs.getString("seat_no"), new String[]{rs.getString("reason"), rs.getString("note")});
+                }
+            }
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to read seat blocks", ex);
+        }
+        return blocks;
+    }
+
+    /** Saves all new blocks in one transaction, so either every seat is blocked or none is. */
+    private void insertBlocks(int showId, List<String> seats, BlockReason reason, String note,
+                              LocalDateTime now, Integer userId) {
+        try (Connection conn = dataSource.getConnection()) {
+            conn.setAutoCommit(false);
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "INSERT INTO m2_seat_blocks (show_id, seat_no, reason, note, active, blocked_at, blocked_by) VALUES (?, ?, ?, ?, TRUE, ?, ?)")) {
+                for (String seatNo : seats) {
+                    ps.setInt(1, showId);
+                    ps.setString(2, seatNo);
+                    ps.setString(3, reason.name());
+                    ps.setString(4, note);
+                    ps.setTimestamp(5, Timestamp.valueOf(now));
+                    ps.setObject(6, userId);
+                    ps.addBatch();
+                }
+                ps.executeBatch();
+                conn.commit();
+            } catch (SQLException ex) {
+                conn.rollback();
+                throw ex;
+            }
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to save seat blocks", ex);
+        }
+    }
+
+    private void releaseBlocks(int showId, List<String> seats, LocalDateTime now, Integer userId) {
+        try (Connection conn = dataSource.getConnection()) {
+            conn.setAutoCommit(false);
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "UPDATE m2_seat_blocks SET active = FALSE, unblocked_at = ?, unblocked_by = ? WHERE show_id = ? AND seat_no = ? AND active = TRUE")) {
+                for (String seatNo : seats) {
+                    ps.setTimestamp(1, Timestamp.valueOf(now));
+                    ps.setObject(2, userId);
+                    ps.setInt(3, showId);
+                    ps.setString(4, seatNo);
+                    ps.addBatch();
+                }
+                ps.executeBatch();
+                conn.commit();
+            } catch (SQLException ex) {
+                conn.rollback();
+                throw ex;
+            }
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to release seat blocks", ex);
+        }
+    }
+
+    private BlockReason parseReason(String reason) {
+        if (reason == null || reason.isBlank()) {
+            throw new IllegalArgumentException("INVALID_BLOCK_REASON: reason is required: MAINTENANCE or VIP.");
+        }
+        try {
+            return BlockReason.valueOf(reason.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("INVALID_BLOCK_REASON: Unknown reason '" + reason
+                    + "'. Use MAINTENANCE or VIP.");
+        }
+    }
+
+    /** Trims, upper-cases and removes duplicates, e.g. [" 1a", "1A"] becomes ["1A"]. */
+    private List<String> normaliseSeats(List<String> seatNos) {
+        List<String> seats = seatNos == null ? List.of() : seatNos.stream()
+                .filter(s -> s != null && !s.isBlank())
+                .map(HallOperationsServiceImpl::normaliseSeat)
+                .distinct()
+                .toList();
+        if (seats.isEmpty()) {
+            throw new IllegalArgumentException("INVALID_REQUEST: seatNos must list at least one seat.");
+        }
+        return seats;
+    }
+
+    private static String normaliseSeat(String seatNo) {
+        return seatNo.trim().toUpperCase(Locale.ROOT);
+    }
+
+    // =====================================================================
+    // M2.3 - M2.5: built in the next steps
+    // =====================================================================
 
     @Override
     public BigDecimal calculateDynamicPrice(int showId, String seatNo, LocalDateTime bookingTime) {
@@ -547,6 +883,16 @@ public class HallOperationsServiceImpl implements HallOperationsService, HallAdm
         } catch (SQLException ex) {
             throw new IllegalStateException("Failed to read show " + showId, ex);
         }
+    }
+
+    /** Finds a show (copying Module 4's shows first, so its show ids work too). */
+    ScheduledShow requireShow(int showId) {
+        Optional<ScheduledShow> show = findShow(showId);
+        if (show.isEmpty()) {
+            syncFromModule4();
+            show = findShow(showId);
+        }
+        return show.orElseThrow(() -> new IllegalArgumentException("SHOW_NOT_FOUND: Show " + showId + " does not exist."));
     }
 
     private List<ScheduledShow> showsInHall(int hallId) {
