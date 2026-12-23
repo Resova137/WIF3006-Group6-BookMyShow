@@ -56,6 +56,9 @@ public interface HallAdminOperations {
 
     // ---------- M2.4 Show cancellation and rescheduling ----------
 
+    /** M2.4 Confirmed bookings of a show (also in the shared contract). Same as GET /shows/{id}/affected-bookings. */
+    List<String> detectAffectedBookings(int showId);
+
     /** M2.4 Cancel a show; every confirmed booking gets a 100% refund through Module 4. Same as POST /shows/{id}/cancel. */
     Map<String, Object> cancelShow(int showId, String reason, Integer requestedByUserId);
 
@@ -65,4 +68,15 @@ public interface HallAdminOperations {
 
     /** M2.4 Cancel / reschedule history of a show, newest first. Same as GET /shows/{id}/changes. */
     List<Map<String, Object>> getShowChanges(int showId);
+
+    // ---------- M2.5 Occupancy and utilisation ----------
+
+    /** M2.5 How full a show is (booked / sellable seats). Same as GET /shows/{id}/occupancy. */
+    Map<String, Object> getOccupancy(int showId);
+
+    /** M2.5 How busy a hall is on a day (screening minutes / opening minutes). Same as GET /theaters/{id}/utilisation. */
+    Map<String, Object> getHallUtilisation(int hallId, LocalDate date);
+
+    /** Which other modules are plugged in right now, and the current settings. */
+    Map<String, Object> getStatus();
 }

@@ -36,11 +36,13 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
@@ -80,6 +82,8 @@ public class HallOperationsServiceImpl implements HallOperationsService, HallAdm
     private volatile int maxBufferMinutes = 120;
     private volatile LocalTime openingTime = LocalTime.of(9, 0);
     private volatile LocalTime lastShowStart = LocalTime.of(23, 30);
+    /** M2.5 Hour the hall closes (24 = midnight); opening hours run from openingTime to this hour. */
+    private volatile int closingHour = 24;
     /** Module 4's OSGi shows have no movie length, so imported shows use this length. */
     private volatile int importedShowDurationMinutes = 170;
     // M2.3 dynamic pricing rules (same defaults as bms.hall.* in Spring Boot)
@@ -184,6 +188,10 @@ public class HallOperationsServiceImpl implements HallOperationsService, HallAdm
         if (!last.isBefore(open)) {
             openingTime = open;
             lastShowStart = last;
+        }
+        int closing = number(p, "closingHour", closingHour);
+        if (closing > openingTime.getHour() && closing <= 24) {
+            closingHour = closing;
         }
         int imported = number(p, "importedShowDurationMinutes", importedShowDurationMinutes);
         if (imported > 0) {
@@ -1210,12 +1218,145 @@ public class HallOperationsServiceImpl implements HallOperationsService, HallAdm
     }
 
     // =====================================================================
-    // M2.5: built in the next step
+    // M2.5 Automated hall occupancy and utilisation calculation
     // =====================================================================
 
+    /** Interface method: a show's occupancy as a percentage from 0 to 100 (see getOccupancy). */
     @Override
     public double calculateHallOccupancyRate(int showId) {
-        throw new UnsupportedOperationException("M2.5 occupancy is not built yet in the OSGi bundle.");
+        return ((Number) getOccupancy(showId).get("occupancyPercent")).doubleValue();
+    }
+
+    /**
+     * M2.5 How full a show is: booked seats / sellable seats x 100 (same rule as Spring Boot).
+     * Blocked seats (M2.2) cannot be sold, so they are left out of the sellable total.
+     * Held seats are shown separately and do not count as booked until the customer pays.
+     */
+    @Override
+    public Map<String, Object> getOccupancy(int showId) {
+        ScheduledShow show = requireShow(showId);
+        Collection<SeatView> seats = seatsOf(show).values();
+        Set<String> blocked = activeBlocks(showId).keySet();
+
+        int total = seats.size();
+        int booked = (int) seats.stream().filter(SeatView::booked).count();
+        int blockedCount = (int) seats.stream().filter(s -> !s.booked() && blocked.contains(s.seatNo())).count();
+        int heldCount = (int) seats.stream()
+                .filter(s -> !s.booked() && !blocked.contains(s.seatNo()) && s.held()).count();
+
+        boolean cancelled = !show.isActive();
+        int sellable = cancelled ? 0 : total - blockedCount;
+        double percent = sellable == 0 ? 0.0 : oneDecimal(booked * 100.0 / sellable);
+
+        String level;
+        if (cancelled) {
+            level = "CANCELLED";
+        } else if (sellable > 0 && booked >= sellable) {
+            level = "SOLD_OUT";
+        } else if (percent >= 70) {
+            level = "HIGH";
+        } else if (percent >= 30) {
+            level = "MEDIUM";
+        } else {
+            level = "LOW";
+        }
+
+        BigDecimal revenue = confirmedBookings(showId).stream()
+                .map(CheckoutReceipt::totalPaid)
+                .filter(Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
+
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("showId", showId);
+        m.put("movieName", show.movieName());
+        m.put("hallName", requireHall(show.hallId()).name());
+        m.put("startTime", show.start());
+        m.put("showStatus", statusLabel(show));
+        m.put("totalSeats", total);
+        m.put("blockedSeats", cancelled ? total - booked : blockedCount);
+        m.put("sellableSeats", sellable);
+        m.put("bookedSeats", booked);
+        m.put("heldSeats", cancelled ? 0 : heldCount);
+        m.put("availableSeats", cancelled ? 0 : Math.max(0, sellable - booked - heldCount));
+        m.put("occupancyPercent", percent);
+        m.put("occupancyLevel", level);
+        m.put("confirmedRevenue", revenue);
+        return m;
+    }
+
+    /**
+     * M2.5 How busy a hall is on one day: screening minutes / opening minutes x 100.
+     * Opening hours run from openingTime to closingHour (09:00-24:00 by default = 900 minutes).
+     * Also reports cleaning time, idle time and the average occupancy of the day's shows.
+     */
+    @Override
+    public Map<String, Object> getHallUtilisation(int hallId, LocalDate date) {
+        Hall hall = requireHall(hallId);
+        if (date == null) {
+            throw new IllegalArgumentException("INVALID_REQUEST: date is required.");
+        }
+        syncFromModule4();
+        int openMinute = openingTime.toSecondOfDay() / 60;
+        int openingMinutes = Math.max(1, closingHour * 60 - openMinute);
+        int buffer = defaultBufferMinutes;
+
+        List<ScheduledShow> dayShows = showsInHall(hallId).stream()
+                .filter(s -> s.start().toLocalDate().equals(date))
+                .sorted(Comparator.comparing(ScheduledShow::start))
+                .toList();
+        List<ScheduledShow> active = dayShows.stream().filter(ScheduledShow::isActive).toList();
+
+        List<Map<String, Object>> lines = new ArrayList<>();
+        double occupancySum = 0;
+        for (ScheduledShow s : active) {
+            double occ = ((Number) getOccupancy(s.showId()).get("occupancyPercent")).doubleValue();
+            occupancySum += occ;
+            Map<String, Object> line = new LinkedHashMap<>();
+            line.put("showId", s.showId());
+            line.put("movieName", s.movieName());
+            line.put("startTime", s.start());
+            line.put("endTime", s.end());
+            line.put("occupancyPercent", occ);
+            lines.add(line);
+        }
+        int screening = active.stream().mapToInt(ScheduledShow::durationMinutes).sum();
+        int cleaning = active.size() * buffer;
+
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("hallId", hall.id());
+        m.put("hallName", hall.name());
+        m.put("date", date);
+        m.put("openingHours", openingTime + "-" + String.format("%02d:00", closingHour));
+        m.put("openingMinutes", openingMinutes);
+        m.put("showCount", active.size());
+        m.put("cancelledShows", dayShows.size() - active.size());
+        m.put("screeningMinutes", screening);
+        m.put("cleaningMinutes", cleaning);
+        m.put("idleMinutes", Math.max(0, openingMinutes - screening - cleaning));
+        m.put("utilisationPercent", oneDecimal(Math.min(100.0, screening * 100.0 / openingMinutes)));
+        m.put("averageOccupancyPercent", lines.isEmpty() ? 0.0 : oneDecimal(occupancySum / lines.size()));
+        m.put("shows", lines);
+        return m;
+    }
+
+    /** Which other modules are plugged in right now, plus the current settings (for m2:status). */
+    @Override
+    public Map<String, Object> getStatus() {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("module4Booking", bookingService != null ? "BOUND" : "UNAVAILABLE");
+        m.put("module3Notifications", notifications != null ? "BOUND" : "UNAVAILABLE");
+        m.put("module5Auth", authLoyalty != null ? "BOUND" : "UNAVAILABLE");
+        m.put("halls", listHalls().size());
+        m.put("defaultBufferMinutes", defaultBufferMinutes);
+        m.put("openingHours", openingTime + "-" + String.format("%02d:00", closingHour) + " (last show " + lastShowStart + ")");
+        m.put("dynamicPricingEnabled", dynamicPricingEnabled);
+        m.put("configPid", PID);
+        return m;
+    }
+
+    private static double oneDecimal(double value) {
+        return BigDecimal.valueOf(value).setScale(1, RoundingMode.HALF_UP).doubleValue();
     }
 
     // =====================================================================
