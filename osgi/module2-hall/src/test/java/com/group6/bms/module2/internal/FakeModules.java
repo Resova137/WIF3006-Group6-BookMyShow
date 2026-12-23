@@ -1,0 +1,83 @@
+// Module 2: Hall Operations, Smart Scheduling & Dynamic Pricing — Elysia Yung Shi Xi (23004935)
+package com.group6.bms.module2.internal;
+
+import com.group6.bms.api.dto.BookingModels.*;
+import com.group6.bms.api.module4.BookingLifecycleService;
+import com.group6.bms.api.module5.AuthLoyaltyService;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+/**
+ * Simple stand-ins for Module 4 and Module 5, so Module 2's OSGi code can be tested
+ * without starting Felix. In the real container these come from the OSGi Service Registry.
+ */
+final class FakeModules {
+
+    private FakeModules() {}
+
+    /** A Module 4 show with Module 4's OSGi seat layout: 1A-1F classic RM 18, 2A-2F premium RM 28. */
+    static ShowInfo show(int showId, String movie, String theater, LocalDateTime start, String... bookedSeats) {
+        List<String> booked = List.of(bookedSeats);
+        List<SeatInfo> seats = new ArrayList<>();
+        for (char c = 'A'; c <= 'F'; c++) {
+            seats.add(new SeatInfo("1" + c, "CLASSIC", 18, !booked.contains("1" + c), false, false));
+        }
+        for (char c = 'A'; c <= 'F'; c++) {
+            seats.add(new SeatInfo("2" + c, "PREMIUM", 28, !booked.contains("2" + c), false, false));
+        }
+        return new ShowInfo(showId, movie, theater, start, 0, seats);
+    }
+
+    /** Fake Module 4: returns the shows and bookings the test gives it, and records cancellations. */
+    static final class FakeModule4 implements BookingLifecycleService {
+        final List<ShowInfo> shows = new CopyOnWriteArrayList<>();
+        final List<CheckoutReceipt> bookings = new CopyOnWriteArrayList<>();
+        final List<String> cancelledRefs = new CopyOnWriteArrayList<>();
+        int listShowsCalls;
+
+        @Override public List<ShowInfo> listShows() {
+            listShowsCalls++;
+            return List.copyOf(shows);
+        }
+
+        @Override public List<CheckoutReceipt> listBookings() {
+            return List.copyOf(bookings);
+        }
+
+        @Override public CancelReceipt cancelBooking(String bookingReference, String reason, boolean cinemaInitiated) {
+            cancelledRefs.add(bookingReference);
+            return new CancelReceipt(bookingReference, "CANCELLED", 0, "CINEMA", cinemaInitiated ? 100 : 0,
+                    cinemaInitiated, BigDecimal.TEN, BigDecimal.TEN, "REFUND-" + bookingReference, List.of(), false);
+        }
+
+        // Not needed by Module 2
+        @Override public SeatHoldDto createSeatHold(int u, int s, List<String> seats, Long ttl) { throw new UnsupportedOperationException(); }
+        @Override public SeatHoldDto getSeatHold(String t) { throw new UnsupportedOperationException(); }
+        @Override public SeatHoldDto releaseSeatHold(String t) { throw new UnsupportedOperationException(); }
+        @Override public int expireStaleHolds() { return 0; }
+        @Override public PromoCheckResult validatePromo(String c, BigDecimal s, boolean combo) { throw new UnsupportedOperationException(); }
+        @Override public CheckoutReceipt checkout(String t, String m, String d, String p, Map<String, Integer> c, int pts) { throw new UnsupportedOperationException(); }
+        @Override public List<ConcessionDto> listConcessions() { return List.of(); }
+        @Override public PolicySnapshot getPolicy() { throw new UnsupportedOperationException(); }
+    }
+
+    /** Fake Module 5: says yes or no to every role check. */
+    static final class FakeModule5 implements AuthLoyaltyService {
+        final boolean isStaff;
+
+        FakeModule5(boolean isStaff) {
+            this.isStaff = isStaff;
+        }
+
+        @Override public boolean hasRole(int userId, String requiredRole) { return isStaff; }
+        @Override public Map<String, Object> authenticateAndIssueToken(String e, String p) { return Map.of(); }
+        @Override public Map<String, Object> accrueLoyaltyPoints(int u, BigDecimal a) { return Map.of(); }
+        @Override public BigDecimal redeemPointsForDiscount(int u, int p) { return BigDecimal.ZERO; }
+        @Override public List<Map<String, Object>> setAccountActiveAndGetAudit(int u, boolean a, String r) { return List.of(); }
+    }
+}
