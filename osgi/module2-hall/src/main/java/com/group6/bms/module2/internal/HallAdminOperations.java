@@ -53,4 +53,16 @@ public interface HallAdminOperations {
 
     /** M2.3 The pricing rules in force right now (they can be changed live through ConfigAdmin). */
     Map<String, Object> getPricingRules();
+
+    // ---------- M2.4 Show cancellation and rescheduling ----------
+
+    /** M2.4 Cancel a show; every confirmed booking gets a 100% refund through Module 4. Same as POST /shows/{id}/cancel. */
+    Map<String, Object> cancelShow(int showId, String reason, Integer requestedByUserId);
+
+    /** M2.4 Move a show to a new time if the hall is free then. Same as POST /shows/{id}/reschedule. */
+    Map<String, Object> rescheduleShow(int showId, LocalDateTime newStartTime, Integer bufferMinutes,
+                                       String reason, Integer requestedByUserId);
+
+    /** M2.4 Cancel / reschedule history of a show, newest first. Same as GET /shows/{id}/changes. */
+    List<Map<String, Object>> getShowChanges(int showId);
 }

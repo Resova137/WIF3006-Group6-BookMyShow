@@ -1,9 +1,12 @@
 // Module 2: Hall Operations, Smart Scheduling & Dynamic Pricing — Elysia Yung Shi Xi (23004935)
 package com.group6.bms.module2.internal;
 
+import com.group6.bms.api.dto.BookingModels.CancelReceipt;
+import com.group6.bms.api.dto.BookingModels.CheckoutReceipt;
 import com.group6.bms.api.dto.BookingModels.SeatInfo;
 import com.group6.bms.api.dto.BookingModels.ShowInfo;
 import com.group6.bms.api.module2.HallOperationsService;
+import com.group6.bms.api.module3.NotificationAnalyticsService;
 import com.group6.bms.api.module4.BookingLifecycleService;
 import com.group6.bms.api.module5.AuthLoyaltyService;
 import org.h2.jdbcx.JdbcDataSource;
@@ -70,6 +73,7 @@ public class HallOperationsServiceImpl implements HallOperationsService, HallAdm
     // ---------- Optional links to other modules (Module 2 still works when they are missing) ----------
     private volatile BookingLifecycleService bookingService;
     private volatile AuthLoyaltyService authLoyalty;
+    private volatile NotificationAnalyticsService notifications;
 
     // ---------- Settings, changeable live through OSGi ConfigurationAdmin (PID com.group6.bms.module2.hall) ----------
     private volatile int defaultBufferMinutes = 20;
@@ -145,6 +149,18 @@ public class HallOperationsServiceImpl implements HallOperationsService, HallAdm
     protected void unbindAuthLoyalty(AuthLoyaltyService service) {
         if (this.authLoyalty == service) {
             this.authLoyalty = null;
+        }
+    }
+
+    @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC,
+            policyOption = ReferencePolicyOption.GREEDY, unbind = "unbindNotifications")
+    protected void bindNotifications(NotificationAnalyticsService service) {
+        this.notifications = service;
+    }
+
+    protected void unbindNotifications(NotificationAnalyticsService service) {
+        if (this.notifications == service) {
+            this.notifications = null;
         }
     }
 
@@ -255,6 +271,21 @@ public class HallOperationsServiceImpl implements HallOperationsService, HallAdm
                         blocked_by INT,
                         unblocked_at TIMESTAMP,
                         unblocked_by INT
+                    )""");
+            st.execute("""
+                    CREATE TABLE IF NOT EXISTS m2_show_changes (
+                        id INT AUTO_INCREMENT PRIMARY KEY,
+                        show_id INT NOT NULL,
+                        change_type VARCHAR(20) NOT NULL,
+                        old_start TIMESTAMP NOT NULL,
+                        new_start TIMESTAMP,
+                        reason VARCHAR(255),
+                        requested_by INT,
+                        changed_at TIMESTAMP NOT NULL,
+                        affected_bookings INT NOT NULL DEFAULT 0,
+                        refunds_issued INT NOT NULL DEFAULT 0,
+                        refund_failures INT NOT NULL DEFAULT 0,
+                        notifications_sent INT NOT NULL DEFAULT 0
                     )""");
             try (ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM m2_halls")) {
                 rs.next();
@@ -568,7 +599,7 @@ public class HallOperationsServiceImpl implements HallOperationsService, HallAdm
         m.put("movieName", show.movieName());
         m.put("hallName", hall.name());
         m.put("startTime", show.start());
-        m.put("showStatus", show.isActive() ? "SCHEDULED" : show.status());
+        m.put("showStatus", statusLabel(show));
         m.put("totalSeats", seats.size());
         m.put("availableSeats", counts.getOrDefault("AVAILABLE", 0));
         m.put("heldSeats", counts.getOrDefault("HELD", 0));
@@ -881,13 +912,306 @@ public class HallOperationsServiceImpl implements HallOperationsService, HallAdm
     }
 
     // =====================================================================
-    // M2.4 - M2.5: built in the next steps
+    // M2.4 Show cancellation or rescheduling with affected-booking detection
     // =====================================================================
 
+    /** Interface method: booking references of the confirmed (not cancelled) bookings for a show. */
     @Override
     public List<String> detectAffectedBookings(int showId) {
-        throw new UnsupportedOperationException("M2.4 show changes are not built yet in the OSGi bundle.");
+        requireShow(showId);
+        return confirmedBookings(showId).stream().map(CheckoutReceipt::bookingReference).toList();
     }
+
+    /**
+     * M2.4 The cinema cancels a show. Steps (same as Spring Boot):
+     *  1. Check the show exists, is not already cancelled and has not started.
+     *  2. Mark it cancelled, so it frees the hall and Module 4 refuses new holds straight away
+     *     (isSeatBlocked answers true for every seat of a cancelled show).
+     *  3. Ask Module 4 to cancel every confirmed booking with a 100% refund (cinemaInitiated = true),
+     *     one booking at a time, so one failure does not undo the others.
+     *  4. Alert each affected customer through Module 3 (skipped and logged if Module 3 is missing).
+     */
+    @Override
+    public Map<String, Object> cancelShow(int showId, String reason, Integer requestedByUserId) {
+        requireStaff(requestedByUserId);
+        String why = reason == null ? "" : reason.trim();
+        if (why.isEmpty()) {
+            throw new IllegalArgumentException("INVALID_REQUEST: reason is required.");
+        }
+        requireShow(showId); // may copy Module 4's shows, so done before our lock
+
+        // Steps 1 and 2
+        ScheduledShow show;
+        long logId;
+        writeLock.lock();
+        try {
+            show = requireShow(showId);
+            ensureChangeable(show);
+            updateShow(showId, "status", "CANCELLED");
+            logId = insertChange(showId, "CANCELLED", show.start(), null, why, requestedByUserId);
+        } finally {
+            writeLock.unlock();
+        }
+        System.out.println("[OSGi Module 2] Show " + showId + " cancelled: " + why);
+
+        // Step 3: refunds through Module 4 (called outside our lock)
+        List<CheckoutReceipt> affected = confirmedBookings(showId);
+        List<Map<String, Object>> refunds = new ArrayList<>();
+        List<String> failures = new ArrayList<>();
+        BookingLifecycleService m4 = this.bookingService;
+        for (CheckoutReceipt booking : affected) {
+            if (m4 == null) {
+                failures.add(booking.bookingReference() + ": Module 4 unavailable, refund not issued");
+                continue;
+            }
+            try {
+                CancelReceipt cancelled = m4.cancelBooking(booking.bookingReference(),
+                        "Show cancelled by cinema: " + why, true);
+                Map<String, Object> line = new LinkedHashMap<>();
+                line.put("bookingReference", cancelled.bookingReference());
+                line.put("refundPercent", cancelled.refundPercent());
+                line.put("refundAmount", cancelled.refundAmount());
+                refunds.add(line);
+            } catch (RuntimeException ex) {
+                System.err.println("[OSGi Module 2] Refund failed for booking " + booking.bookingReference()
+                        + " of cancelled show " + showId + ": " + ex.getMessage());
+                failures.add(booking.bookingReference() + ": " + ex.getMessage());
+            }
+        }
+
+        // Step 4: customer alerts, only after the cancellation and refunds are done
+        int[] alerts = notifyCustomers(affected, "SHOW_CANCELLED", "Your booking for " + show.movieName() + " on "
+                + show.start() + " has been cancelled by the cinema (" + why + "). A full refund has been issued.");
+        updateChangeCounts(logId, affected.size(), refunds.size(), failures.size(), alerts[0]);
+
+        Map<String, Object> m = changeResult(show, "CANCELLED", show.start(), null, why, affected, alerts);
+        m.put("refunds", refunds);
+        m.put("refundFailures", failures);
+        m.put("message", "Show cancelled. " + refunds.size() + " of " + affected.size()
+                + " booking(s) fully refunded." + (failures.isEmpty() ? "" : " Some refunds need follow-up."));
+        return m;
+    }
+
+    /**
+     * M2.4 The cinema moves a show to a new time.
+     * The new time must be valid (future, within opening hours, different from now) and must not clash with
+     * another show in the hall (the show's own old slot is ignored). Customers keep their seats and are alerted.
+     */
+    @Override
+    public Map<String, Object> rescheduleShow(int showId, LocalDateTime newStartTime, Integer bufferMinutes,
+                                              String reason, Integer requestedByUserId) {
+        requireStaff(requestedByUserId);
+        LocalDateTime newStart = newStartTime == null ? null : newStartTime.withSecond(0).withNano(0);
+        String why = reason == null || reason.isBlank() ? null : reason.trim();
+        requireShow(showId); // may copy Module 4's shows, so done before our lock
+
+        ScheduledShow show;
+        long logId;
+        writeLock.lock();
+        try {
+            show = requireShow(showId);
+            ensureChangeable(show);
+            validateStartTime(newStart);
+            if (newStart.equals(show.start())) {
+                throw new IllegalArgumentException("SAME_TIME: The new start time is the same as the current one.");
+            }
+            int buffer = resolveBuffer(bufferMinutes);
+            validateDurationAndBuffer(show.durationMinutes(), buffer);
+            Map<String, Object> check = evaluate(requireHall(show.hallId()), show.movieName(), newStart,
+                    show.durationMinutes(), buffer, showId);
+            if (Boolean.TRUE.equals(check.get("conflict"))) {
+                throw new IllegalStateException("SCHEDULING_CONFLICT: " + check.get("message"));
+            }
+            updateShow(showId, "start_time", Timestamp.valueOf(newStart));
+            logId = insertChange(showId, "RESCHEDULED", show.start(), newStart, why, requestedByUserId);
+        } finally {
+            writeLock.unlock();
+        }
+        System.out.println("[OSGi Module 2] Show " + showId + " moved from " + show.start() + " to " + newStart);
+
+        List<CheckoutReceipt> affected = confirmedBookings(showId);
+        int[] alerts = notifyCustomers(affected, "SHOW_RESCHEDULED", "Your booking for " + show.movieName()
+                + " has moved from " + show.start() + " to " + newStart + (why == null ? "." : " (" + why + ")."));
+        updateChangeCounts(logId, affected.size(), 0, 0, alerts[0]);
+
+        Map<String, Object> m = changeResult(show, "RESCHEDULED", show.start(), newStart, why, affected, alerts);
+        m.put("refunds", List.of());
+        m.put("refundFailures", List.of());
+        m.put("message", "Show moved to " + newStart + ". " + affected.size()
+                + " booking(s) keep their seats and have been alerted.");
+        if ("M4".equals(show.source())) {
+            // Known limitation (same as Spring Boot): Module 4's own records keep the old show time
+            m.put("note", "Module 4 keeps its own copy of the show time; Module 2's schedule and pricing use the new time.");
+        }
+        return m;
+    }
+
+    /** M2.4 Cancellation and rescheduling history for a show, newest first. */
+    @Override
+    public List<Map<String, Object>> getShowChanges(int showId) {
+        requireShow(showId);
+        List<Map<String, Object>> changes = new ArrayList<>();
+        try (Connection conn = dataSource.getConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT * FROM m2_show_changes WHERE show_id = ? ORDER BY changed_at DESC, id DESC")) {
+            ps.setInt(1, showId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("changeType", rs.getString("change_type"));
+                    m.put("oldStartTime", rs.getTimestamp("old_start").toLocalDateTime());
+                    Timestamp ns = rs.getTimestamp("new_start");
+                    m.put("newStartTime", ns == null ? null : ns.toLocalDateTime());
+                    m.put("reason", rs.getString("reason"));
+                    m.put("requestedBy", rs.getObject("requested_by"));
+                    m.put("changedAt", rs.getTimestamp("changed_at").toLocalDateTime());
+                    m.put("affectedBookings", rs.getInt("affected_bookings"));
+                    m.put("refundsIssued", rs.getInt("refunds_issued"));
+                    m.put("refundFailures", rs.getInt("refund_failures"));
+                    m.put("notificationsSent", rs.getInt("notifications_sent"));
+                    changes.add(m);
+                }
+            }
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to read show changes", ex);
+        }
+        return changes;
+    }
+
+    private void ensureChangeable(ScheduledShow show) {
+        if ("CANCELLED".equals(show.status())) {
+            throw new IllegalStateException("SHOW_ALREADY_CANCELLED: Show " + show.showId() + " is already cancelled.");
+        }
+        if (!show.start().isAfter(LocalDateTime.now(clock))) {
+            throw new IllegalArgumentException("SHOW_STARTED: Show " + show.showId()
+                    + " has already started, so it can no longer be cancelled or moved.");
+        }
+    }
+
+    /** SCHEDULED, RESCHEDULED or CANCELLED. */
+    private String statusLabel(ScheduledShow show) {
+        if (!show.isActive()) {
+            return show.status();
+        }
+        try (Connection conn = dataSource.getConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT COUNT(*) FROM m2_show_changes WHERE show_id = ? AND change_type = 'RESCHEDULED'")) {
+            ps.setInt(1, show.showId());
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getInt(1) > 0 ? "RESCHEDULED" : "SCHEDULED";
+            }
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to read show status", ex);
+        }
+    }
+
+    /** Confirmed bookings of a show, asked from Module 4 (empty if Module 4 is not running). */
+    private List<CheckoutReceipt> confirmedBookings(int showId) {
+        BookingLifecycleService m4 = this.bookingService;
+        if (m4 == null) {
+            return List.of();
+        }
+        try {
+            return m4.listBookings().stream()
+                    .filter(b -> b.showId() == showId && "CONFIRMED".equals(b.status()))
+                    .toList();
+        } catch (RuntimeException ex) {
+            System.err.println("[OSGi Module 2] Could not read Module 4 bookings: " + ex.getMessage());
+            return List.of();
+        }
+    }
+
+    /** Sends one alert per customer. Returns {sent, skipped}. */
+    private int[] notifyCustomers(List<CheckoutReceipt> affected, String eventType, String message) {
+        List<Integer> userIds = affected.stream().map(CheckoutReceipt::userId).distinct().toList();
+        NotificationAnalyticsService m3 = this.notifications;
+        if (m3 == null) {
+            if (!userIds.isEmpty()) {
+                System.out.println("[OSGi Module 2] Module 3 unavailable; " + userIds.size() + " alert(s) not sent: " + message);
+            }
+            return new int[]{0, userIds.size()};
+        }
+        int sent = 0;
+        for (Integer userId : userIds) {
+            try {
+                m3.dispatchSimulatedNotification(userId, "EMAIL", eventType, message);
+                sent++;
+            } catch (RuntimeException ex) {
+                System.err.println("[OSGi Module 2] Alert to user " + userId + " failed: " + ex.getMessage());
+            }
+        }
+        return new int[]{sent, userIds.size() - sent};
+    }
+
+    private Map<String, Object> changeResult(ScheduledShow show, String type, LocalDateTime oldStart,
+                                             LocalDateTime newStart, String reason, List<CheckoutReceipt> affected,
+                                             int[] alerts) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("showId", show.showId());
+        m.put("changeType", type);
+        m.put("movieName", show.movieName());
+        m.put("oldStartTime", oldStart);
+        m.put("newStartTime", newStart);
+        m.put("reason", reason);
+        m.put("affectedBookings", affected.stream().map(CheckoutReceipt::bookingReference).toList());
+        m.put("notificationsSent", alerts[0]);
+        m.put("notificationsSkipped", alerts[1]);
+        return m;
+    }
+
+    private void updateShow(int showId, String column, Object value) {
+        try (Connection conn = dataSource.getConnection();
+             PreparedStatement ps = conn.prepareStatement("UPDATE m2_schedule SET " + column + " = ? WHERE show_id = ?")) {
+            ps.setObject(1, value);
+            ps.setInt(2, showId);
+            ps.executeUpdate();
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to update show " + showId, ex);
+        }
+    }
+
+    private long insertChange(int showId, String type, LocalDateTime oldStart, LocalDateTime newStart,
+                              String reason, Integer userId) {
+        try (Connection conn = dataSource.getConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "INSERT INTO m2_show_changes (show_id, change_type, old_start, new_start, reason, requested_by, changed_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                     Statement.RETURN_GENERATED_KEYS)) {
+            ps.setInt(1, showId);
+            ps.setString(2, type);
+            ps.setTimestamp(3, Timestamp.valueOf(oldStart));
+            ps.setTimestamp(4, newStart == null ? null : Timestamp.valueOf(newStart));
+            ps.setString(5, reason);
+            ps.setObject(6, userId);
+            ps.setTimestamp(7, Timestamp.valueOf(LocalDateTime.now(clock)));
+            ps.executeUpdate();
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                keys.next();
+                return keys.getLong(1);
+            }
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to save show change", ex);
+        }
+    }
+
+    private void updateChangeCounts(long logId, int affected, int refunds, int failures, int sent) {
+        try (Connection conn = dataSource.getConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "UPDATE m2_show_changes SET affected_bookings = ?, refunds_issued = ?, refund_failures = ?, notifications_sent = ? WHERE id = ?")) {
+            ps.setInt(1, affected);
+            ps.setInt(2, refunds);
+            ps.setInt(3, failures);
+            ps.setInt(4, sent);
+            ps.setLong(5, logId);
+            ps.executeUpdate();
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to update show change counts", ex);
+        }
+    }
+
+    // =====================================================================
+    // M2.5: built in the next step
+    // =====================================================================
 
     @Override
     public double calculateHallOccupancyRate(int showId) {

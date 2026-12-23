@@ -2,14 +2,18 @@
 package com.group6.bms.module2.internal;
 
 import com.group6.bms.api.dto.BookingModels.*;
+import com.group6.bms.api.module3.NotificationAnalyticsService;
 import com.group6.bms.api.module4.BookingLifecycleService;
 import com.group6.bms.api.module5.AuthLoyaltyService;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
@@ -44,11 +48,19 @@ final class FakeModules {
                 show.hoursUntilShow(), seats);
     }
 
+    /** A Module 4 booking (CheckoutReceipt) for a show. */
+    static CheckoutReceipt booking(String ref, int userId, int showId, String status, String... seats) {
+        return new CheckoutReceipt(ref, "HOLD-" + ref, userId, showId, "Movie", List.of(seats),
+                new BigDecimal("18.00"), "", BigDecimal.ZERO, false, null, BigDecimal.ZERO,
+                new BigDecimal("18.00"), "CARD", "PAY-" + ref, "[SANDBOX]", "QR", status);
+    }
+
     /** Fake Module 4: returns the shows and bookings the test gives it, and records cancellations. */
     static final class FakeModule4 implements BookingLifecycleService {
         final List<ShowInfo> shows = new CopyOnWriteArrayList<>();
         final List<CheckoutReceipt> bookings = new CopyOnWriteArrayList<>();
         final List<String> cancelledRefs = new CopyOnWriteArrayList<>();
+        final Set<String> failRefs = ConcurrentHashMap.newKeySet();
         int listShowsCalls;
 
         @Override public List<ShowInfo> listShows() {
@@ -61,6 +73,9 @@ final class FakeModules {
         }
 
         @Override public CancelReceipt cancelBooking(String bookingReference, String reason, boolean cinemaInitiated) {
+            if (failRefs.contains(bookingReference)) {
+                throw new IllegalStateException("BOOKING_ALREADY_CANCELLED: Booking " + bookingReference + " already cancelled.");
+            }
             cancelledRefs.add(bookingReference);
             return new CancelReceipt(bookingReference, "CANCELLED", 0, "CINEMA", cinemaInitiated ? 100 : 0,
                     cinemaInitiated, BigDecimal.TEN, BigDecimal.TEN, "REFUND-" + bookingReference, List.of(), false);
@@ -75,6 +90,21 @@ final class FakeModules {
         @Override public CheckoutReceipt checkout(String t, String m, String d, String p, Map<String, Integer> c, int pts) { throw new UnsupportedOperationException(); }
         @Override public List<ConcessionDto> listConcessions() { return List.of(); }
         @Override public PolicySnapshot getPolicy() { throw new UnsupportedOperationException(); }
+    }
+
+    /** Fake Module 3: records every alert it is asked to send. */
+    static final class FakeModule3 implements NotificationAnalyticsService {
+        final List<String> sent = new CopyOnWriteArrayList<>(); // "userId:eventType"
+
+        @Override public Map<String, Object> dispatchSimulatedNotification(int userId, String channel, String eventType, String message) {
+            sent.add(userId + ":" + eventType);
+            return Map.of("userId", userId, "status", "SENT");
+        }
+        @Override public Map<String, Object> joinWaitlist(int u, int s) { return Map.of(); }
+        @Override public List<Map<String, Object>> notifyWaitlistOnSeatRelease(int s, int n) { return List.of(); }
+        @Override public Map<String, Object> getBoxOfficeAnalytics(LocalDate f, LocalDate t, Integer m, Integer th) { return Map.of(); }
+        @Override public Map<String, Object> getDemandAndCancellationTrends(LocalDate f, LocalDate t) { return Map.of(); }
+        @Override public byte[] exportBoxOfficeReport(String fmt, LocalDate f, LocalDate t) { return new byte[0]; }
     }
 
     /** Fake Module 5: says yes or no to every role check. */
