@@ -21,6 +21,8 @@ import com.example.bookmyshow.module4.enums.PaymentMethod;
 import com.example.bookmyshow.module4.model.SeatHold;
 import com.example.bookmyshow.module4.repository.SeatHoldRepository;
 import com.example.bookmyshow.module4.service.BookingLifecycleService;
+import com.example.bookmyshow.module5.enums.Role;
+import com.example.bookmyshow.module5.service.AuthService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -76,10 +78,14 @@ class Module2OccupancyIntegrationTest {
     @Autowired
     private Clock clock;
 
+    @Autowired
+    private AuthService authService;
+
     private Theater hall;
     private Movie movie;
     private LocalDate showDate;
     private int morningShow;
+    private int staffUserId;
 
     @BeforeEach
     void setUp() {
@@ -104,6 +110,11 @@ class Module2OccupancyIntegrationTest {
                 .language(Language.ENGLISH)
                 .showList(new ArrayList<>())
                 .build());
+
+        // Module 5 checks the staff role on Module 2 changes, so use a real CINEMA_STAFF account (rolled back).
+        staffUserId = authService.createAccount("M2 Occupancy Staff",
+                "m2-occupancy-staff-" + UUID.randomUUID() + "@module2.test", "StaffPass123",
+                30, null, Role.CINEMA_STAFF).getUserId();
 
         showDate = LocalDate.now(clock).plusDays(30);
         morningShow = schedule(showDate.atTime(10, 0));
@@ -147,7 +158,7 @@ class Module2OccupancyIntegrationTest {
     void tcM205c_hallUtilisationForADayLeavesOutCancelledShows() throws Exception {
         schedule(showDate.atTime(14, 0));
         int eveningShow = schedule(showDate.atTime(18, 0));
-        hallOperationsService.cancelShow(eveningShow, ShowCancelRequest.builder().reason("Low demand").build());
+        hallOperationsService.cancelShow(eveningShow, ShowCancelRequest.builder().reason("Low demand").requestedByUserId(staffUserId).build());
         book(1, List.of("1A", "1B"));                                 // morning show 50%
 
         HallUtilisationResponse day = hallOperationsService.getHallUtilisation(hall.getId(), showDate);
@@ -169,7 +180,7 @@ class Module2OccupancyIntegrationTest {
 
     @Test
     void tcM205d_cancelledShowAndErrors() throws Exception {
-        hallOperationsService.cancelShow(morningShow, ShowCancelRequest.builder().reason("Projector failure").build());
+        hallOperationsService.cancelShow(morningShow, ShowCancelRequest.builder().reason("Projector failure").requestedByUserId(staffUserId).build());
         OccupancyResponse cancelled = hallOperationsService.getOccupancy(morningShow);
         assertThat(cancelled.getOccupancyLevel()).isEqualTo("CANCELLED");
         assertThat(cancelled.getOccupancyPercent()).isEqualTo(0.0);
@@ -200,7 +211,7 @@ class Module2OccupancyIntegrationTest {
 
     private void block(String seatNo) {
         hallOperationsService.changeSeatBlocks(morningShow, SeatBlockRequest.builder()
-                .seatNos(List.of(seatNo)).reason("MAINTENANCE").blocked(true).build());
+                .seatNos(List.of(seatNo)).reason("MAINTENANCE").blocked(true).requestedByUserId(staffUserId).build());
     }
 
     private SeatHold activeHold(String seatNo) {
@@ -224,6 +235,7 @@ class Module2OccupancyIntegrationTest {
                 .startTime(start)
                 .classicPrice(18)
                 .premiumPrice(28)
+                .requestedByUserId(staffUserId)
                 .build()).getShowId();
     }
 

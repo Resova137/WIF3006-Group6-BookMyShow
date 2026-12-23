@@ -20,6 +20,8 @@ import com.example.bookmyshow.module4.exception.BookingConflictException;
 import com.example.bookmyshow.module4.model.SeatHold;
 import com.example.bookmyshow.module4.repository.SeatHoldRepository;
 import com.example.bookmyshow.module4.service.BookingLifecycleService;
+import com.example.bookmyshow.module5.enums.Role;
+import com.example.bookmyshow.module5.service.AuthService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -85,7 +87,11 @@ class Module2SeatBlockingIntegrationTest {
     @Autowired
     private Clock clock;
 
+    @Autowired
+    private AuthService authService;
+
     private int showId;
+    private int staffUserId;
 
     @BeforeEach
     void setUp() {
@@ -111,12 +117,18 @@ class Module2SeatBlockingIntegrationTest {
                 .showList(new ArrayList<>())
                 .build());
 
+        // Module 5 checks the staff role on Module 2 changes, so use a real CINEMA_STAFF account (rolled back).
+        staffUserId = authService.createAccount("M2 Seat Blocking Staff",
+                "m2-seat-staff-" + UUID.randomUUID() + "@module2.test", "StaffPass123",
+                30, null, Role.CINEMA_STAFF).getUserId();
+
         showId = hallOperationsService.scheduleShow(ScheduleShowRequest.builder()
                 .theaterId(hall.getId())
                 .movieId(movie.getId())
                 .startTime(LocalDate.now(clock).plusDays(30).atTime(14, 0))
                 .classicPrice(18)
                 .premiumPrice(28)
+                .requestedByUserId(staffUserId)
                 .build()).getShowId();
     }
 
@@ -170,7 +182,8 @@ class Module2SeatBlockingIntegrationTest {
         postBlock(block(List.of("1A"), "MAINTENANCE"), 200, null);
         postBlock(block(List.of("1A"), "MAINTENANCE"), 409, "ALREADY_BLOCKED");
 
-        SeatBlockRequest unblock = SeatBlockRequest.builder().seatNos(List.of("1A")).blocked(false).build();
+        SeatBlockRequest unblock = SeatBlockRequest.builder().seatNos(List.of("1A")).blocked(false)
+                .requestedByUserId(staffUserId).build();
         postBlock(unblock, 200, null);
         assertThat(hallOperationsService.isSeatBlocked(showId, "1A")).isFalse();
         postBlock(unblock, 409, "NOT_BLOCKED");
@@ -221,7 +234,8 @@ class Module2SeatBlockingIntegrationTest {
     }
 
     private SeatBlockRequest block(List<String> seats, String reason) {
-        return SeatBlockRequest.builder().seatNos(seats).reason(reason).note("test").blocked(true).build();
+        return SeatBlockRequest.builder().seatNos(seats).reason(reason).note("test").blocked(true)
+                .requestedByUserId(staffUserId).build();
     }
 
     private SeatHold hold(String seatNo, LocalDateTime expiresAt) {

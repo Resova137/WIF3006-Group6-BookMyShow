@@ -63,7 +63,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.datasource.url=jdbc:h2:mem:bmsdb_module5;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
         "bms.module5.jwt.secret=integration-test-only-secret-at-least-32-bytes-long",
         "bms.module5.bootstrap-admin.email=admin@module5.test",
-        "bms.module5.bootstrap-admin.password=AdminPass123"
+        "bms.module5.bootstrap-admin.password=AdminPass123",
+        // Loyalty points follow the booking total, so use Module 2's fixed seat prices (RM28 premium) here.
+        "bms.hall.dynamic-pricing-enabled=false"
 })
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class Module5ApiIntegrationTest {

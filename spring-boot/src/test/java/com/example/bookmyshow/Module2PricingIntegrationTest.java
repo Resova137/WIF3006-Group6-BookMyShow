@@ -13,6 +13,8 @@ import com.example.bookmyshow.module2.dto.PriceQuoteResponse;
 import com.example.bookmyshow.module2.dto.ScheduleShowRequest;
 import com.example.bookmyshow.module2.dto.SeatBlockRequest;
 import com.example.bookmyshow.module2.service.HallOperationsServiceImpl;
+import com.example.bookmyshow.module5.enums.Role;
+import com.example.bookmyshow.module5.service.AuthService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -67,6 +69,10 @@ class Module2PricingIntegrationTest {
     @Autowired
     private Clock clock;
 
+    @Autowired
+    private AuthService authService;
+
+    private int staffUserId;
     private int weekdayShow;
     private LocalDateTime weekdayStart;
     private int weekendPeakShow;
@@ -94,6 +100,11 @@ class Module2PricingIntegrationTest {
                 .language(Language.ENGLISH)
                 .showList(new ArrayList<>())
                 .build());
+
+        // Module 5 checks the staff role on Module 2 changes, so use a real CINEMA_STAFF account (rolled back).
+        staffUserId = authService.createAccount("M2 Pricing Staff",
+                "m2-pricing-staff-" + UUID.randomUUID() + "@module2.test", "StaffPass123",
+                30, null, Role.CINEMA_STAFF).getUserId();
 
         LocalDate base = LocalDate.now(clock).plusDays(10);
         weekdayStart = base.with(TemporalAdjusters.nextOrSame(DayOfWeek.WEDNESDAY)).atTime(14, 0);
@@ -205,7 +216,7 @@ class Module2PricingIntegrationTest {
     @Test
     void tcM203g_seatMapShowsLivePriceOnlyForAvailableSeats() throws Exception {
         hallOperationsService.changeSeatBlocks(weekdayShow, SeatBlockRequest.builder()
-                .seatNos(List.of("2B")).reason("VIP").blocked(true).build());
+                .seatNos(List.of("2B")).reason("VIP").blocked(true).requestedByUserId(staffUserId).build());
 
         mockMvc.perform(get("/api/v1/module2/shows/" + weekdayShow + "/seat-map"))
                 .andExpect(status().isOk())
@@ -228,6 +239,7 @@ class Module2PricingIntegrationTest {
                 .startTime(start)
                 .classicPrice(18)
                 .premiumPrice(28)
+                .requestedByUserId(staffUserId)
                 .build()).getShowId();
     }
 
