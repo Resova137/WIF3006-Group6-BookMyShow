@@ -681,6 +681,22 @@ class FelixContainerIT {
             assertEquals("ACTIVE", nullAgeHold.status());
             svc.releaseSeatHold(nullAgeHold.holdToken());
             m1Eligibility.set(Map.of("eligible", true, "reason", "Eligible"));
+
+            // 6d. B1 parity in OSGi: active hold on a seat blocked / show cancelled mid-hold is rejected at checkout without deducting points
+            SeatHoldDto midBlockHold = svc.createSeatHold(1, 1, List.of("1D"), 60L);
+            m2BlockedSeats.add("1:1D");
+            int redeemBefore = m5RedeemCalls.get();
+            int accrueBefore = m5AccrueCalls.get();
+            int bookingsBefore = svc.listBookings().size();
+            IllegalStateException midBlockEx = assertThrows(IllegalStateException.class,
+                    () -> svc.checkout(midBlockHold.holdToken(), "CARD", "VISA-4242", null, Map.of(), 100));
+            assertTrue(midBlockEx.getMessage().contains("SEAT_BLOCKED"));
+            assertTrue(midBlockEx.getMessage().contains("1D"));
+            assertEquals(redeemBefore, m5RedeemCalls.get(), "Blocked mid-hold checkout must not redeem loyalty points");
+            assertEquals(accrueBefore, m5AccrueCalls.get(), "Blocked mid-hold checkout must not accrue loyalty points");
+            assertEquals(bookingsBefore, svc.listBookings().size(), "Blocked mid-hold checkout must not persist a booking");
+            m2BlockedSeats.remove("1:1D");
+            svc.releaseSeatHold(midBlockHold.holdToken());
         } finally {
             r1.unregister();
             r2.unregister();

@@ -602,6 +602,22 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                     }
                 }
 
+                // Gap 7 / M2.4 parity guard: Re-verify with Module 2 under the seat lock before payment or loyalty redemption
+                // so seats blocked or shows cancelled after a hold was created can never be charged or confirmed.
+                HallOperationsService m2 = this.hallOperations;
+                if (m2 != null) {
+                    List<String> blockedSeats = new ArrayList<>();
+                    for (String seatNo : hold.seatNumbers()) {
+                        if (m2.isSeatBlocked(hold.showId(), seatNo)) {
+                            blockedSeats.add(seatNo);
+                        }
+                    }
+                    if (!blockedSeats.isEmpty()) {
+                        throw new IllegalStateException("SEAT_BLOCKED: One or more held seats are blocked or the show has been cancelled: "
+                                + String.join(", ", blockedSeats));
+                    }
+                }
+
                 // Compute F&B combo bundle total (M4.5)
                 BigDecimal comboTotal = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
                 List<String> comboParts = new ArrayList<>();
@@ -806,8 +822,22 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                     throw new IllegalStateException("BOOKING_ALREADY_CANCELLED: Booking " + bookingReference + " already cancelled.");
                 }
 
+                // B2 parity: resolve live Show start time from shows table (falling back to order snapshot if absent)
+                LocalDateTime effectiveShowDt = showDt;
+                try (PreparedStatement ps = conn.prepareStatement("SELECT show_datetime FROM shows WHERE id = ?")) {
+                    ps.setInt(1, showId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next()) {
+                            Timestamp liveTs = rs.getTimestamp("show_datetime");
+                            if (liveTs != null) {
+                                effectiveShowDt = liveTs.toLocalDateTime();
+                            }
+                        }
+                    }
+                }
+
                 LocalDateTime now = LocalDateTime.now();
-                long mins = Duration.between(now, showDt).toMinutes();
+                long mins = Duration.between(now, effectiveShowDt).toMinutes();
                 long hours = Math.max(0, mins / 60);
 
                 int refundPct;
@@ -844,11 +874,12 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                 }
 
                 try (PreparedStatement ps = conn.prepareStatement(
-                        "UPDATE booking_orders SET status = 'CANCELLED', refund_percent = ?, refund_amount = ?, refund_reference = ? WHERE booking_reference = ?")) {
-                    ps.setInt(1, refundPct);
-                    ps.setBigDecimal(2, refundAmount);
-                    ps.setString(3, refundRef);
-                    ps.setString(4, bookingReference);
+                        "UPDATE booking_orders SET show_datetime = ?, status = 'CANCELLED', refund_percent = ?, refund_amount = ?, refund_reference = ? WHERE booking_reference = ?")) {
+                    ps.setTimestamp(1, Timestamp.valueOf(effectiveShowDt));
+                    ps.setInt(2, refundPct);
+                    ps.setBigDecimal(3, refundAmount);
+                    ps.setString(4, refundRef);
+                    ps.setString(5, bookingReference);
                     ps.executeUpdate();
                 }
 
