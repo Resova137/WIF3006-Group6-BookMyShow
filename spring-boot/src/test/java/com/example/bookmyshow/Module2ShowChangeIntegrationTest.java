@@ -51,7 +51,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *
  * Each test builds a hall with 4 seats and one show 30 days ahead at 14:00, then makes real bookings through
  * Module 4 (seat hold + sandbox checkout): two confirmed bookings (1A by user 1, 2A by user 2) and one booking
- * (1B) that the customer has already cancelled. Module 3 is not built yet, so customer alerts are skipped.
+ * (1B) that the customer has already cancelled. Module 3 is merged, so customer alerts are sent through it.
  * Every test runs in a transaction that is rolled back afterwards.
  */
 @SpringBootTest
@@ -153,7 +153,7 @@ class Module2ShowChangeIntegrationTest {
         assertThat(result.getAffectedBookings()).containsExactlyInAnyOrder(bookingA, bookingB);
         assertThat(result.getRefunds()).hasSize(2).allSatisfy(r -> assertThat(r.getRefundPercent()).isEqualTo(100));
         assertThat(result.getRefundFailures()).isEmpty();
-        assertThat(result.getNotificationsSkipped()).isEqualTo(0); 
+        assertThat(result.getNotificationsSkipped()).isEqualTo(0); // Module 3 is merged, so every alert is sent
 
         // Module 4 now shows both bookings as cancelled
         assertThat(affectedBookingRepository.findByShowIdAndStatusOrderByCreatedAtAsc(showId, BookingStatus.CONFIRMED)).isEmpty();
