@@ -560,11 +560,15 @@ public class NotificationAnalyticsServiceImpl implements NotificationAnalyticsSe
         return lines;
     }
 
+    @Override
     public boolean checkStaffRoleOptional(int userId, String role) {
         AuthLoyaltyService m5 = authLoyaltyServiceProvider.getIfAvailable();
+
+        // M5 is integrated. Fail closed if the service is unavailable.
         if (m5 == null) {
-            return true; // Allowed & logged before M5 is merged
+            return false;
         }
+
         return m5.hasRole(userId, role);
     }
 }

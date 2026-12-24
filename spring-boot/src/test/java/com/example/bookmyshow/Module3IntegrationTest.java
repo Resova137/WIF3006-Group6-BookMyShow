@@ -9,6 +9,11 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.http.HttpHeaders;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
 import java.io.ByteArrayInputStream;
@@ -58,6 +63,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest
 @AutoConfigureMockMvc
 @Transactional
+@TestPropertySource(properties = {
+                "spring.datasource.url=jdbc:h2:mem:bmsdb_module3;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
+                "bms.module5.jwt.secret=integration-test-only-secret-at-least-32-bytes-long",
+                "bms.module5.bootstrap-admin.email=admin@module3.test",
+                "bms.module5.bootstrap-admin.password=AdminPass123",
+                "bms.hall.dynamic-pricing-enabled=false"
+})
 class Module3IntegrationTest {
 
         @Autowired
@@ -77,6 +89,87 @@ class Module3IntegrationTest {
 
         @Autowired
         private ShowRepository showRepository;
+
+        private static final String M5_BASE = "/api/v1/module5";
+        private static final String TEST_PASSWORD = "Customer123";
+
+        private String uniqueEmail(String prefix) {
+                return prefix + "-" + UUID.randomUUID().toString().substring(0, 8)
+                                + "@module3.test";
+        }
+
+        private JsonNode json(MvcResult result) throws Exception {
+                return objectMapper.readTree(
+                                result.getResponse().getContentAsString());
+        }
+
+        private int registerCustomer(String email) throws Exception {
+                MvcResult result = mockMvc.perform(
+                                post(M5_BASE + "/auth/register")
+                                                .contentType(MediaType.APPLICATION_JSON)
+                                                .content(objectMapper.writeValueAsString(Map.of(
+                                                                "name", "M3 Test User",
+                                                                "email", email,
+                                                                "password", TEST_PASSWORD,
+                                                                "age", 24))))
+                                .andExpect(status().isCreated())
+                                .andReturn();
+
+                return json(result).get("userId").asInt();
+        }
+
+        private String login(String email) throws Exception {
+                MvcResult result = mockMvc.perform(
+                                post(M5_BASE + "/auth/login")
+                                                .contentType(MediaType.APPLICATION_JSON)
+                                                .content(objectMapper.writeValueAsString(Map.of(
+                                                                "email", email,
+                                                                "password", TEST_PASSWORD))))
+                                .andExpect(status().isOk())
+                                .andReturn();
+
+                return json(result).get("accessToken").asText();
+        }
+
+        private String adminToken() throws Exception {
+                MvcResult result = mockMvc.perform(
+                                post(M5_BASE + "/auth/login")
+                                                .contentType(MediaType.APPLICATION_JSON)
+                                                .content(objectMapper.writeValueAsString(Map.of(
+                                                                "email", "admin@module3.test",
+                                                                "password", "AdminPass123"))))
+                                .andExpect(status().isOk())
+                                .andReturn();
+
+                return json(result).get("accessToken").asText();
+        }
+
+        private MockHttpServletRequestBuilder auth(
+                        MockHttpServletRequestBuilder builder, String token) {
+                return builder.header(
+                                HttpHeaders.AUTHORIZATION, "Bearer " + token);
+        }
+
+        private String createCustomerToken() throws Exception {
+                String email = uniqueEmail("customer");
+                registerCustomer(email);
+                return login(email);
+        }
+
+        private String createStaffToken() throws Exception {
+                String email = uniqueEmail("staff");
+                int staffId = registerCustomer(email);
+
+                String admin = adminToken();
+
+                mockMvc.perform(
+                                auth(put(M5_BASE + "/users/" + staffId + "/role"), admin)
+                                                .contentType(MediaType.APPLICATION_JSON)
+                                                .content("{\"role\":\"CINEMA_STAFF\"}"))
+                                .andExpect(status().isOk());
+
+                return login(email);
+        }
 
         private BookingOrder createTestBooking(
                         int showId,
@@ -134,6 +227,7 @@ class Module3IntegrationTest {
         @Test
         void tcM301_dispatchSimulatedNotification_returnsSandboxSent() throws Exception {
                 int testUserId = 91001;
+                String staffToken = createStaffToken();
 
                 Map<String, Object> body = Map.of(
                                 "userId", testUserId,
@@ -141,7 +235,9 @@ class Module3IntegrationTest {
                                 "eventType", "NOW_SHOWING",
                                 "message", "Dune is now showing!");
 
-                mockMvc.perform(post("/api/v1/module3/notifications/dispatch")
+                mockMvc.perform(auth(
+                                post("/api/v1/module3/notifications/dispatch"),
+                                staffToken)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(body)))
                                 .andExpect(status().isOk())
@@ -166,19 +262,22 @@ class Module3IntegrationTest {
 
         @Test
         void tcM302_joinWaitlistAndNotifyRelease_dispatchesSeatReleaseAlert() throws Exception {
-                int testUserId = 92002;
-
+                String customerEmail = uniqueEmail("waitlist");
+                int testUserId = registerCustomer(customerEmail);
+                String customerToken = login(customerEmail);
+                String staffToken = createStaffToken();
                 Show testShow = createSoldOutTestShow();
                 int testShowId = testShow.getId();
 
                 // 1. Join waitlist
-                mockMvc.perform(post("/api/v1/module3/waitlist/join")
+                mockMvc.perform(auth(
+                                post("/api/v1/module3/waitlist/join"),
+                                customerToken)
                                 .param("userId", String.valueOf(testUserId))
                                 .param("showId", String.valueOf(testShowId)))
                                 .andExpect(status().isOk())
                                 .andExpect(jsonPath("$.status").value("WAITING"))
                                 .andExpect(jsonPath("$.alreadyEnrolled").value(false));
-
                 // Verify initial database record
                 List<WaitlistEntry> waitingEntries = waitlistEntryRepository.findByShowIdAndStatusOrderByJoinedAtAsc(
                                 testShowId, "WAITING");
@@ -188,7 +287,9 @@ class Module3IntegrationTest {
                 assertThat(waitingEntries.get(0).getJoinedAt()).isNotNull();
 
                 // 2. Duplicate join should not create another entry
-                mockMvc.perform(post("/api/v1/module3/waitlist/join")
+                mockMvc.perform(auth(
+                                post("/api/v1/module3/waitlist/join"),
+                                customerToken)
                                 .param("userId", String.valueOf(testUserId))
                                 .param("showId", String.valueOf(testShowId)))
                                 .andExpect(status().isOk())
@@ -199,7 +300,9 @@ class Module3IntegrationTest {
                                 .hasSize(1);
 
                 // 3. Trigger seat release notification
-                mockMvc.perform(post("/api/v1/module3/waitlist/notify-release")
+                mockMvc.perform(auth(
+                                post("/api/v1/module3/waitlist/notify-release"),
+                                staffToken)
                                 .param("showId", String.valueOf(testShowId))
                                 .param("releasedSeatCount", "1"))
                                 .andExpect(status().isOk())
@@ -233,10 +336,10 @@ class Module3IntegrationTest {
 
         @Test
         void tcM303_getBoxOfficeAnalytics_returnsOkAndMetrics() throws Exception {
-
+                String staffToken = createStaffToken();
                 // 1. Capture existing analytics before inserting test bookings
                 String beforeResponse = mockMvc.perform(
-                                get("/api/v1/module3/analytics/box-office"))
+                                auth(get("/api/v1/module3/analytics/box-office"), staffToken))
                                 .andExpect(status().isOk())
                                 .andExpect(jsonPath("$.status").value("OK"))
                                 .andReturn()
@@ -268,7 +371,7 @@ class Module3IntegrationTest {
 
                 // 3. Retrieve analytics after inserting test bookings
                 String afterResponse = mockMvc.perform(
-                                get("/api/v1/module3/analytics/box-office"))
+                                auth(get("/api/v1/module3/analytics/box-office"), staffToken))
                                 .andExpect(status().isOk())
                                 .andExpect(jsonPath("$.status").value("OK"))
                                 .andExpect(jsonPath("$.totalOrders").exists())
@@ -306,7 +409,7 @@ class Module3IntegrationTest {
 
         @Test
         void tcM304_getDemandAndCancellationTrends_returnsOkAndPeakHour() throws Exception {
-
+                String staffToken = createStaffToken();
                 // Use a dedicated future date to avoid interference from other test data.
                 LocalDate testDate = LocalDate.now().plusDays(30);
 
@@ -350,9 +453,10 @@ class Module3IntegrationTest {
                 bookingOrderRepository.flush();
 
                 // Request trends for the test date only.
-                String response = mockMvc.perform(get("/api/v1/module3/analytics/trends")
-                                .param("fromDate", testDate.toString())
-                                .param("toDate", testDate.toString()))
+                String response = mockMvc.perform(
+                                auth(get("/api/v1/module3/analytics/trends"), staffToken)
+                                                .param("fromDate", testDate.toString())
+                                                .param("toDate", testDate.toString()))
                                 .andExpect(status().isOk())
                                 .andExpect(jsonPath("$.status").value("OK"))
                                 .andReturn()
@@ -384,7 +488,7 @@ class Module3IntegrationTest {
 
         @Test
         void tcM305_exportBoxOfficeReport_csvAndPdfDownload() throws Exception {
-
+                String staffToken = createStaffToken();
                 LocalDate testDate = LocalDate.now().plusDays(31);
 
                 BookingOrder booking1 = createTestBooking(
@@ -413,10 +517,11 @@ class Module3IntegrationTest {
                 bookingOrderRepository.flush();
 
                 // Test CSV export.
-                MvcResult csvResult = mockMvc.perform(get("/api/v1/module3/reports/export")
-                                .param("format", "CSV")
-                                .param("fromDate", testDate.toString())
-                                .param("toDate", testDate.toString()))
+                MvcResult csvResult = mockMvc.perform(
+                                auth(get("/api/v1/module3/reports/export"), staffToken)
+                                                .param("format", "CSV")
+                                                .param("fromDate", testDate.toString())
+                                                .param("toDate", testDate.toString()))
                                 .andExpect(status().isOk())
                                 .andReturn();
 
@@ -438,10 +543,11 @@ class Module3IntegrationTest {
                 assertTrue(csv.contains("50.0")); // Cancellation rate
 
                 // Test PDF export.
-                MvcResult pdfResult = mockMvc.perform(get("/api/v1/module3/reports/export")
-                                .param("format", "PDF")
-                                .param("fromDate", testDate.toString())
-                                .param("toDate", testDate.toString()))
+                MvcResult pdfResult = mockMvc.perform(
+                                auth(get("/api/v1/module3/reports/export"), staffToken)
+                                                .param("format", "PDF")
+                                                .param("fromDate", testDate.toString())
+                                                .param("toDate", testDate.toString()))
                                 .andExpect(status().isOk())
                                 .andReturn();
 
@@ -472,19 +578,22 @@ class Module3IntegrationTest {
 
         @Test
         void tcM306_dispatchWithNullUserId_usesDefaultUserId() throws Exception {
+                String staffToken = createStaffToken();
+
                 Map<String, Object> body = new HashMap<>();
                 body.put("userId", null);
                 body.put("channel", "EMAIL");
                 body.put("eventType", "GENERAL");
                 body.put("message", "Test notification with null userId");
 
-                mockMvc.perform(post("/api/v1/module3/notifications/dispatch")
+                mockMvc.perform(auth(
+                                post("/api/v1/module3/notifications/dispatch"),
+                                staffToken)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(body)))
                                 .andExpect(status().isOk())
                                 .andExpect(jsonPath("$.userId").value(1))
                                 .andExpect(jsonPath("$.status").value("SIMULATED_SENT"));
-
                 List<NotificationLog> logs = notificationLogRepository.findByUserIdOrderByCreatedAtDesc(1);
 
                 assertThat(logs).isNotEmpty();
@@ -495,6 +604,7 @@ class Module3IntegrationTest {
         @Test
         void tcM307_dispatchWithLongMessage_truncatesToDatabaseLimit()
                         throws Exception {
+                String staffToken = createStaffToken();
 
                 int testUserId = 97007;
                 String longMessage = "X".repeat(2000);
@@ -506,7 +616,7 @@ class Module3IntegrationTest {
                                 "message", longMessage);
 
                 MvcResult result = mockMvc.perform(
-                                post("/api/v1/module3/notifications/dispatch")
+                                auth(post("/api/v1/module3/notifications/dispatch"), staffToken)
                                                 .contentType(MediaType.APPLICATION_JSON)
                                                 .content(objectMapper.writeValueAsString(body)))
                                 .andExpect(status().isOk())
@@ -530,9 +640,9 @@ class Module3IntegrationTest {
         @Test
         void tcM308_exportPdfWithWhitespace_trimsFormatCorrectly()
                         throws Exception {
-
+                String staffToken = createStaffToken();
                 MvcResult result = mockMvc.perform(
-                                get("/api/v1/module3/reports/export")
+                                auth(get("/api/v1/module3/reports/export"), staffToken)
                                                 .param("format", " PDF "))
                                 .andExpect(status().isOk())
                                 .andReturn();
@@ -560,10 +670,22 @@ class Module3IntegrationTest {
         @Test
         void tcM309_exportUnsupportedFormat_returnsBadRequest()
                         throws Exception {
-
+                String staffToken = createStaffToken();
                 mockMvc.perform(
-                                get("/api/v1/module3/reports/export")
+                                auth(get("/api/v1/module3/reports/export"), staffToken)
                                                 .param("format", "xlsx"))
                                 .andExpect(status().isBadRequest());
+        }
+
+        @Test
+        void m5AuthenticationSetup_canCreateCustomerAndPromoteStaff() throws Exception {
+                String customerEmail = uniqueEmail("setup");
+                registerCustomer(customerEmail);
+
+                String customerToken = login(customerEmail);
+                assertThat(customerToken).isNotBlank();
+
+                String staffToken = createStaffToken();
+                assertThat(staffToken).isNotBlank();
         }
 }
