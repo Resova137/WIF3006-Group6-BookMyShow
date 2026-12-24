@@ -35,6 +35,16 @@
 			<artifactId>spring-boot-starter-validation</artifactId>
 		</dependency>
 
+		<!-- Module 5 (Auth, RBAC & Loyalty): Spring Security, BCrypt and HS256 JWT via Nimbus (versions managed by Boot parent) -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-security</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+		</dependency>
+
 		<!-- OpenAPI / Swagger UI (single clean dependency) -->
 		<dependency>
 			<groupId>org.springdoc</groupId>

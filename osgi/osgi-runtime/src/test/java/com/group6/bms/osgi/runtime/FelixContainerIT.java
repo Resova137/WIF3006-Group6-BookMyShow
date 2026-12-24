@@ -18,11 +18,15 @@ import org.osgi.framework.launch.Framework;
 import org.osgi.framework.launch.FrameworkFactory;
 import org.osgi.service.cm.ConfigurationAdmin;
 
+import javax.sql.DataSource;
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
@@ -119,9 +123,9 @@ class FelixContainerIT {
 
     @Test
     void allBundlesAreActiveAndManifestEncapsulationIsStrict() throws Exception {
-        // 1. Assert EVERY bundle in Felix reached Bundle.ACTIVE (System Bundle 0 + 12 deployed bundles = 13 total)
+        // 1. Assert EVERY bundle in Felix reached Bundle.ACTIVE (System Bundle 0 + 13 deployed bundles = 14 total, incl. Module 2 module2-hall)
         Bundle[] bundles = ctx.getBundles();
-        assertEquals(13, bundles.length, "Expected System Bundle 0 + 12 deployed runtime/Group 6 bundles = 13 total");
+        assertEquals(14, bundles.length, "Expected System Bundle 0 + 13 deployed runtime/Group 6 bundles = 14 total");
         for (Bundle b : bundles) {
             assertEquals(Bundle.ACTIVE, b.getState(),
                     "Bundle failed to activate: " + b.getSymbolicName() + " (state=" + b.getState() + ")");
@@ -190,6 +194,7 @@ class FelixContainerIT {
 
     @Test
     void module4FullLifecycleConcurrencyAndUat03PassInsideOsgi() throws Exception {
+        withModule2Stopped(() -> {
         BookingLifecycleService svc = awaitService(BookingLifecycleService.class, 5000);
         assertNotNull(svc, "BookingLifecycleService must be registered in OSGi Service Registry");
 
@@ -365,6 +370,7 @@ class FelixContainerIT {
         CancelReceipt c3 = svc.cancelBooking(b3.bookingReference(), "0% tier");
         assertEquals(0, c3.refundPercent());
         assertEquals(0, new BigDecimal("0.00").compareTo(c3.refundAmount()));
+        });
     }
 
     @Test
@@ -423,6 +429,7 @@ class FelixContainerIT {
 
     @Test
     void standaloneFallbackAndCinemaInitiatedFullRefundWorkWithoutPeerBundles() throws Exception {
+        withModule2Stopped(() -> {
         BookingLifecycleService svc = awaitService(BookingLifecycleService.class, 5000);
         assertNotNull(svc, "BookingLifecycleService must be active even when M1/M2/M3/M5 are absent");
 
@@ -473,10 +480,12 @@ class FelixContainerIT {
         ShowInfo show3 = svc.listShows().stream().filter(s -> s.showId() == 3).findFirst().orElseThrow();
         SeatInfo seat1B = show3.seats().stream().filter(s -> s.seatNo().equals("1B")).findFirst().orElseThrow();
         assertTrue(seat1B.available() && !seat1B.foodAttached());
+        });
     }
 
     @Test
     void dynamicCrossModuleServiceBindingHandlesAgeBlockedSeatsPricingLoyaltyAndPostCommitFailures() throws Exception {
+        withModule2Stopped(() -> {
         BookingLifecycleService svc = awaitService(BookingLifecycleService.class, 5000);
         assertNotNull(svc);
 
@@ -697,6 +706,79 @@ class FelixContainerIT {
             assertEquals(bookingsBefore, svc.listBookings().size(), "Blocked mid-hold checkout must not persist a booking");
             m2BlockedSeats.remove("1:1D");
             svc.releaseSeatHold(midBlockHold.holdToken());
+
+            // 6e. Over-redemption parity in OSGi: discount exceeding payable is rejected (hold stays ACTIVE, zero booking/accrual),
+            //     sub-cent over-redemption reports exact discount without contradicting payable,
+            //     and exact-match discount (RM 18.00 on RM 18.00) succeeds with totalPaid = RM 0.00.
+            SeatHoldDto overRedeemHold = svc.createSeatHold(1, 3, List.of("1D"), 60L);
+            m5RedeemDiscount.set(new BigDecimal("20.00"));
+            int bookingsBeforeOver = svc.listBookings().size();
+            int accrueBeforeOver = m5AccrueCalls.get();
+            IllegalArgumentException overRedeemEx = assertThrows(IllegalArgumentException.class,
+                    () -> svc.checkout(overRedeemHold.holdToken(), "CARD", "VISA-4242", null, Map.of(), 2000));
+            assertTrue(overRedeemEx.getMessage().contains("LOYALTY_DISCOUNT_EXCEEDS_PAYABLE"));
+            assertEquals("ACTIVE", svc.getSeatHold(overRedeemHold.holdToken()).status());
+            assertEquals(bookingsBeforeOver, svc.listBookings().size());
+            assertEquals(accrueBeforeOver, m5AccrueCalls.get());
+
+            m5RedeemDiscount.set(new BigDecimal("18.004"));
+            IllegalArgumentException subCentEx = assertThrows(IllegalArgumentException.class,
+                    () -> svc.checkout(overRedeemHold.holdToken(), "CARD", "VISA-4242", null, Map.of(), 1801));
+            assertTrue(subCentEx.getMessage().contains("LOYALTY_DISCOUNT_EXCEEDS_PAYABLE"));
+            assertTrue(subCentEx.getMessage().contains("RM 18.004"),
+                    "Sub-cent over-redemption message must preserve exact RM 18.004: " + subCentEx.getMessage());
+            assertTrue(subCentEx.getMessage().contains("RM 18.00"));
+            assertEquals("ACTIVE", svc.getSeatHold(overRedeemHold.holdToken()).status());
+
+            m5ThrowOnAccrue.set(false);
+            m5RedeemDiscount.set(new BigDecimal("18.00"));
+            CheckoutReceipt exactMatchReceipt = svc.checkout(overRedeemHold.holdToken(), "CARD", "VISA-4242", null, Map.of(), 1800);
+            assertEquals("CONFIRMED", exactMatchReceipt.status());
+            assertEquals(1800, exactMatchReceipt.pointsRedeemed());
+            assertEquals(0, new BigDecimal("18.00").compareTo(exactMatchReceipt.loyaltyDiscountAmount()));
+            assertEquals(0, new BigDecimal("0.00").compareTo(exactMatchReceipt.totalPaid()));
+            svc.cancelBooking(exactMatchReceipt.bookingReference(), "cleanup exact-match test", true);
+
+            // 6f. 100%-discount promo (afterPromo == RM 0.00) with pointsToRedeem > 0 rejects BEFORE invoking OSGi M5,
+            //     and retrying with pointsToRedeem = 0 succeeds cleanly with totalPaid = RM 0.00.
+            DataSource osgiH2 = openOsgiH2DataSource();
+            try (Connection conn = osgiH2.getConnection();
+                 PreparedStatement ins = conn.prepareStatement(
+                         "INSERT INTO promo_codes (code, description, discount_type, discount_value, min_spend, " +
+                         "requires_combo, valid_from, valid_until, max_uses, used_count, active) " +
+                         "VALUES ('FREE100_OSGI', '100% OSGi test promo', 'PERCENTAGE', 100.00, 0.00, FALSE, ?, ?, 10, 0, TRUE)")) {
+                LocalDateTime now = LocalDateTime.now();
+                ins.setTimestamp(1, Timestamp.valueOf(now.minusDays(1)));
+                ins.setTimestamp(2, Timestamp.valueOf(now.plusDays(7)));
+                ins.executeUpdate();
+            }
+            try {
+                SeatHoldDto freeHold = svc.createSeatHold(1, 3, List.of("1E"), 60L);
+                m5RedeemDiscount.set(new BigDecimal("1.00"));
+                int redeemBeforeFree = m5RedeemCalls.get();
+                int accrueBeforeFree = m5AccrueCalls.get();
+                IllegalArgumentException freeWithPtsEx = assertThrows(IllegalArgumentException.class,
+                        () -> svc.checkout(freeHold.holdToken(), "CARD", "VISA-4242", "FREE100_OSGI", Map.of(), 100));
+                assertTrue(freeWithPtsEx.getMessage().contains("LOYALTY_DISCOUNT_EXCEEDS_PAYABLE"));
+                assertEquals(redeemBeforeFree, m5RedeemCalls.get(),
+                        "100% promo (afterPromo == 0) must reject BEFORE invoking M5.redeemPointsForDiscount");
+                assertEquals(accrueBeforeFree, m5AccrueCalls.get());
+                assertEquals("ACTIVE", svc.getSeatHold(freeHold.holdToken()).status());
+
+                CheckoutReceipt freeReceipt = svc.checkout(freeHold.holdToken(), "CARD", "VISA-4242", "FREE100_OSGI", Map.of(), 0);
+                assertEquals("CONFIRMED", freeReceipt.status());
+                assertEquals(0, freeReceipt.pointsRedeemed());
+                assertEquals(0, new BigDecimal("0.00").compareTo(freeReceipt.loyaltyDiscountAmount()));
+                assertEquals(0, new BigDecimal("0.00").compareTo(freeReceipt.totalPaid()));
+                assertEquals(redeemBeforeFree, m5RedeemCalls.get());
+                assertEquals(accrueBeforeFree + 1, m5AccrueCalls.get());
+                svc.cancelBooking(freeReceipt.bookingReference(), "cleanup 100% promo test", true);
+            } finally {
+                try (Connection conn = osgiH2.getConnection();
+                     PreparedStatement del = conn.prepareStatement("DELETE FROM promo_codes WHERE code = 'FREE100_OSGI'")) {
+                    del.executeUpdate();
+                }
+            }
         } finally {
             r1.unregister();
             r2.unregister();
@@ -712,6 +794,252 @@ class FelixContainerIT {
                 () -> svc.checkout(fallbackHold.holdToken(), "CARD", "VISA-4242", null, Map.of(), 100));
         assertTrue(afterUnbind.getMessage().contains("LOYALTY_SERVICE_UNAVAILABLE"));
         svc.releaseSeatHold(fallbackHold.holdToken());
+        });
+    }
+
+    // =====================================================================
+    // Module 2 (Elysia Yung Shi Xi, 23004935): real module2-hall bundle working live with Module 4
+    // =====================================================================
+
+    @Test
+    void module2HallBundleWorksLiveWithModule4InsideOsgi() throws Exception {
+        // 1. Bundle is ACTIVE and strictly encapsulated (exports nothing, implementation is private)
+        Bundle m2Bundle = findBundle("com.group6.bms.osgi.module2-hall");
+        assertNotNull(m2Bundle, "module2-hall must be deployed");
+        assertEquals(Bundle.ACTIVE, m2Bundle.getState());
+        try (JarFile jf = new JarFile(findJar("module2-hall").toFile())) {
+            Manifest mf = jf.getManifest();
+            String exports = mf.getMainAttributes().getValue("Export-Package");
+            assertTrue(exports == null || exports.isBlank(), "module2-hall MUST NOT export packages, found: " + exports);
+            assertNotNull(jf.getJarEntry("com/group6/bms/module2/internal/HallOperationsServiceImpl.class"));
+            String provides = mf.getMainAttributes().getValue("Provide-Capability");
+            assertNotNull(provides);
+            assertTrue(provides.contains("com.group6.bms.api.module2.HallOperationsService"),
+                    "Must provide HallOperationsService capability");
+
+            // Verify every DS <reference> in both Module 2 components declares OPTIONAL (0..1) + DYNAMIC + GREEDY
+            JarEntry svcDs = jf.getJarEntry("OSGI-INF/com.group6.bms.module2.internal.HallOperationsServiceImpl.xml");
+            assertNotNull(svcDs, "DS component XML must exist for HallOperationsServiceImpl");
+            String svcXml = new String(jf.getInputStream(svcDs).readAllBytes(), StandardCharsets.UTF_8);
+            List<String> svcRefLines = Arrays.stream(svcXml.split("\\R"))
+                    .filter(line -> line.contains("<reference"))
+                    .toList();
+            assertEquals(3, svcRefLines.size(), "HallOperationsServiceImpl should declare exactly 3 DS <reference> elements");
+            for (String iface : List.of(
+                    "com.group6.bms.api.module3.NotificationAnalyticsService",
+                    "com.group6.bms.api.module4.BookingLifecycleService",
+                    "com.group6.bms.api.module5.AuthLoyaltyService")) {
+                String refLine = svcRefLines.stream()
+                        .filter(line -> line.contains("interface=\"" + iface + "\""))
+                        .findFirst()
+                        .orElseThrow(() -> new AssertionError("M2 DS XML missing <reference> for " + iface));
+                assertTrue(refLine.contains("cardinality=\"0..1\""), iface + " must be OPTIONAL (0..1): " + refLine);
+                assertTrue(refLine.contains("policy=\"dynamic\""), iface + " must be DYNAMIC: " + refLine);
+                assertTrue(refLine.contains("policy-option=\"greedy\""), iface + " must be GREEDY: " + refLine);
+            }
+            JarEntry cmdDs = jf.getJarEntry("OSGI-INF/com.group6.bms.module2.internal.HallOperationsCommands.xml");
+            assertNotNull(cmdDs, "DS component XML must exist for HallOperationsCommands");
+            String cmdXml = new String(jf.getInputStream(cmdDs).readAllBytes(), StandardCharsets.UTF_8);
+            List<String> cmdRefLines = Arrays.stream(cmdXml.split("\\R"))
+                    .filter(line -> line.contains("<reference"))
+                    .toList();
+            assertEquals(2, cmdRefLines.size(), "HallOperationsCommands should declare exactly 2 DS <reference> elements");
+            for (String iface : List.of(
+                    "com.group6.bms.module2.internal.HallAdminOperations",
+                    "org.osgi.service.cm.ConfigurationAdmin")) {
+                String refLine = cmdRefLines.stream()
+                        .filter(line -> line.contains("interface=\"" + iface + "\""))
+                        .findFirst()
+                        .orElseThrow(() -> new AssertionError("M2 CLI DS XML missing <reference> for " + iface));
+                assertTrue(refLine.contains("cardinality=\"0..1\""), iface + " must be OPTIONAL (0..1): " + refLine);
+                assertTrue(refLine.contains("policy=\"dynamic\""), iface + " must be DYNAMIC: " + refLine);
+                assertTrue(refLine.contains("policy-option=\"greedy\""), iface + " must be GREEDY: " + refLine);
+            }
+        }
+        Bundle demoCliBundle = findBundle("com.group6.bms.osgi.demo-cli");
+        assertThrows(ClassNotFoundException.class,
+                () -> demoCliBundle.loadClass("com.group6.bms.module2.internal.HallOperationsServiceImpl"),
+                "OSGi classloader isolation must hide Module 2's private implementation");
+
+        HallOperationsService m2 = awaitModule2Service(5000);
+        BookingLifecycleService m4 = awaitService(BookingLifecycleService.class, 5000);
+        assertNotNull(m2, "HallOperationsService must be registered by module2-hall");
+        assertNotNull(m4);
+        Object m2Cli = awaitServiceByFilter("(osgi.command.scope=m2)", 5000);
+        assertNotNull(m2Cli, "m2: Gogo commands must be registered");
+
+        // 2. M2.2 + Gap 7: a seat blocked by Module 2 is refused by Module 4
+        Map<String, Object> blocked = m2.updateSeatBlockStatus(1, List.of("2F"), "MAINTENANCE", true);
+        assertEquals("BLOCKED", blocked.get("action"));
+        IllegalStateException blockedEx = assertThrows(IllegalStateException.class,
+                () -> m4.createSeatHold(1, 1, List.of("2F"), 60L));
+        assertTrue(blockedEx.getMessage().contains("SEAT_BLOCKED"));
+
+        // 3. M2.3 + Link 2: Module 4 charges Module 2's dynamic price
+        BigDecimal expected = m2.calculateDynamicPrice(1, "1A", LocalDateTime.now());
+        SeatHoldDto pricedHold = m4.createSeatHold(1, 1, List.of("1A"), 60L);
+        assertEquals(0, expected.compareTo(pricedHold.seatSubtotal()),
+                "Module 4 hold must use Module 2 price " + expected + ", got " + pricedHold.seatSubtotal());
+        m4.releaseSeatHold(pricedHold.holdToken());
+
+        // 4. M2.4: cancelling a show refunds its bookings 100% through Module 4 and stops further sales
+        SeatHoldDto hold = m4.createSeatHold(5, 2, List.of("1C"), 60L);
+        CheckoutReceipt receipt = m4.checkout(hold.holdToken(), "CARD", "VISA-4242", null, Map.of(), 0);
+        assertEquals(List.of(receipt.bookingReference()), m2.detectAffectedBookings(2));
+        m2Cli.getClass().getMethod("cancel", int.class, String.class).invoke(m2Cli, 2, "Projector failure");
+        CheckoutReceipt after = m4.listBookings().stream()
+                .filter(b -> b.bookingReference().equals(receipt.bookingReference())).findFirst().orElseThrow();
+        assertEquals("CANCELLED", after.status(), "Module 2 must cancel the booking through Module 4");
+        assertTrue(m2.detectAffectedBookings(2).isEmpty());
+        assertTrue(m2.isSeatBlocked(2, "1D"), "every seat of a cancelled show counts as blocked");
+        IllegalStateException cancelledEx = assertThrows(IllegalStateException.class,
+                () -> m4.createSeatHold(5, 2, List.of("1D"), 60L));
+        assertTrue(cancelledEx.getMessage().contains("SEAT_BLOCKED"));
+
+        // 5. M2.5: occupancy is available through the shared contract
+        assertTrue(m2.calculateHallOccupancyRate(1) >= 0.0);
+
+        // 6. Hot-unplug Module 2: Module 4 keeps working (seat 2F sells at base price RM 28)
+        m2Bundle.stop();
+        assertFalse(module2ServiceRegistered(), "HallOperationsService must be unregistered when module2-hall stops");
+        SeatHoldDto noM2Hold = m4.createSeatHold(1, 1, List.of("2F"), 60L);
+        assertEquals(0, new BigDecimal("28.00").compareTo(noM2Hold.seatSubtotal()));
+        m4.releaseSeatHold(noM2Hold.holdToken());
+
+        // 7. Hot-restart Module 2: it rebinds and its data (the 2F block) is still there
+        m2Bundle.start();
+        HallOperationsService rebound = awaitModule2Service(5000);
+        assertNotNull(rebound, "HallOperationsService must come back when module2-hall restarts");
+        assertTrue(awaitTrue(() -> rebound.isSeatBlocked(1, "2F"), 3000));
+        long deadline = System.currentTimeMillis() + 3000;
+        boolean refused = false;
+        while (!refused && System.currentTimeMillis() < deadline) {
+            try {
+                SeatHoldDto h = m4.createSeatHold(1, 1, List.of("2F"), 60L);
+                m4.releaseSeatHold(h.holdToken());
+                Thread.sleep(50); // Module 4 has not rebound Module 2 yet
+            } catch (IllegalStateException ex) {
+                refused = ex.getMessage().contains("SEAT_BLOCKED");
+            }
+        }
+        assertTrue(refused, "after restart Module 4 must rebind Module 2 and refuse blocked seat 2F again");
+
+        // 8. Live ConfigAdmin change through m2:reconfig: dynamic pricing off -> base price, re-enable -> original dynamic price,
+        //    then discount update -> strictly lower non-base price, all without bundle restart.
+        //    Use an early-bird booking timestamp (now - 2 days => 3-4 days before Show #1 at now + 48h) so the
+        //    pre-reconfig price strictly differs from base RM 18.00 across all 4 day/hour regimes.
+        LocalDateTime earlyBirdTime = LocalDateTime.now().minusDays(2);
+        BigDecimal dynamicBefore = rebound.calculateDynamicPrice(1, "1B", earlyBirdTime);
+        assertNotEquals(0, new BigDecimal("18.00").compareTo(dynamicBefore),
+                "Pre-reconfig dynamic price must differ from base RM 18.00 on every day/hour, got " + dynamicBefore);
+        Object cliAfterRestart = awaitServiceByFilter("(osgi.command.scope=m2)", 5000);
+        cliAfterRestart.getClass().getMethod("reconfig", String.class, String.class)
+                .invoke(cliAfterRestart, "dynamicPricingEnabled", "false");
+        assertTrue(awaitTrue(() -> new BigDecimal("18.00")
+                        .compareTo(rebound.calculateDynamicPrice(1, "1B", earlyBirdTime)) == 0, 3000),
+                "ConfigAdmin @Modified must switch Module 2 pricing off live");
+        // Re-enable dynamic pricing first and prove live restoration to dynamicBefore before changing discount
+        cliAfterRestart.getClass().getMethod("reconfig", String.class, String.class)
+                .invoke(cliAfterRestart, "dynamicPricingEnabled", "true");
+        assertTrue(awaitTrue(() -> dynamicBefore
+                        .compareTo(rebound.calculateDynamicPrice(1, "1B", earlyBirdTime)) == 0, 3000),
+                "ConfigAdmin @Modified must re-enable Module 2 dynamic pricing live");
+        // Then increase early-bird discount from 10% to 25% and verify strictly lower non-base price live
+        cliAfterRestart.getClass().getMethod("reconfig", String.class, String.class)
+                .invoke(cliAfterRestart, "earlyBirdDiscountPercent", "25");
+        assertTrue(awaitTrue(() -> {
+                    BigDecimal p = rebound.calculateDynamicPrice(1, "1B", earlyBirdTime);
+                    return dynamicBefore.compareTo(p) > 0 && new BigDecimal("18.00").compareTo(p) != 0;
+                }, 3000),
+                "ConfigAdmin @Modified must apply updated earlyBirdDiscountPercent=25 live");
+    }
+
+    @FunctionalInterface
+    private interface ThrowingRunnable {
+        void run() throws Exception;
+    }
+
+    private void withModule2Stopped(ThrowingRunnable body) throws Exception {
+        stopModule2Bundle();
+        try {
+            body.run();
+        } finally {
+            restoreModule2Bundle();
+        }
+    }
+
+    private void restoreModule2Bundle() throws Exception {
+        Bundle m2 = findBundle("com.group6.bms.osgi.module2-hall");
+        if (m2 != null && m2.getState() != Bundle.ACTIVE) {
+            m2.start();
+        }
+    }
+
+    private boolean awaitTrue(java.util.function.BooleanSupplier condition, long timeoutMs) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            if (condition.getAsBoolean()) {
+                return true;
+            }
+            Thread.sleep(50);
+        }
+        return condition.getAsBoolean();
+    }
+
+    /**
+     * Module 2 change (Elysia Yung Shi Xi): the real module2-hall bundle is now deployed. Tests that check
+     * Module 4's base prices or use their own Module 2 stub stop it first (OSGi hot-unplug), so Module 4
+     * runs exactly as before. The live Module 4 + Module 2 behaviour is tested in module2HallBundleWorksLiveWithModule4InsideOsgi.
+     */
+    private void stopModule2Bundle() throws Exception {
+        Bundle m2 = findBundle("com.group6.bms.osgi.module2-hall");
+        if (m2 != null && m2.getState() == Bundle.ACTIVE) {
+            m2.stop();
+        }
+        assertFalse(module2ServiceRegistered(), "HallOperationsService must be unregistered once module2-hall is stopped");
+    }
+
+    /**
+     * Module 2's component is registered as HallOperationsService AND its private HallAdminOperations
+     * (used by its own m2: Gogo commands). This test runs outside Felix with the module2-hall jar on its
+     * plain classpath, so it sees a different copy of the private class and Felix's class-space check
+     * hides the service from ctx.getServiceReference(Class). Real bundles (Module 4, demo-cli) cannot see
+     * the private class at all, so they bind normally. Here we look the service up without that check,
+     * the same way the Gogo command services are found with awaitServiceByFilter.
+     */
+    private HallOperationsService awaitModule2Service(long timeoutMs) throws Exception {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            ServiceReference<?>[] refs = ctx.getAllServiceReferences(HallOperationsService.class.getName(), null);
+            if (refs != null && refs.length > 0) {
+                Object svc = ctx.getService(refs[0]);
+                if (svc != null) return (HallOperationsService) svc;
+            }
+            Thread.sleep(50);
+        }
+        return null;
+    }
+
+    private boolean module2ServiceRegistered() throws Exception {
+        ServiceReference<?>[] refs = ctx.getAllServiceReferences(HallOperationsService.class.getName(), null);
+        return refs != null && refs.length > 0;
+    }
+
+    private DataSource openOsgiH2DataSource() throws Exception {
+        Bundle h2Bundle = null;
+        for (Bundle b : ctx.getBundles()) {
+            if (b.getSymbolicName() != null && b.getSymbolicName().toLowerCase(Locale.ROOT).contains("h2")) {
+                h2Bundle = b;
+                break;
+            }
+        }
+        assertNotNull(h2Bundle, "Embedded H2 OSGi bundle must be installed");
+        Class<?> dsClass = h2Bundle.loadClass("org.h2.jdbcx.JdbcDataSource");
+        Object ds = dsClass.getDeclaredConstructor().newInstance();
+        dsClass.getMethod("setURL", String.class).invoke(ds, "jdbc:h2:mem:osgi_bms;DB_CLOSE_DELAY=-1");
+        dsClass.getMethod("setUser", String.class).invoke(ds, "sa");
+        dsClass.getMethod("setPassword", String.class).invoke(ds, "");
+        return (DataSource) ds;
     }
 
     private Bundle findBundle(String bsn) {
