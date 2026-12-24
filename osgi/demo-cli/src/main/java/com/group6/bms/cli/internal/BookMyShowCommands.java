@@ -1,16 +1,13 @@
 package com.group6.bms.cli.internal;
 
 import com.group6.bms.api.dto.BookingModels.*;
-import com.group6.bms.api.module1.MovieDiscoveryService;
 import com.group6.bms.api.module4.BookingLifecycleService;
-import org.osgi.framework.ServiceReference;
 import org.osgi.service.cm.Configuration;
 import org.osgi.service.cm.ConfigurationAdmin;
 import org.osgi.service.component.annotations.*;
 
 import java.math.BigDecimal;
 import java.util.*;
-import java.util.function.Consumer;
 
 /**
  * Dynamic OSGi service consumer exposing Apache Felix Gogo shell commands under scope "bms".
@@ -30,21 +27,12 @@ import java.util.function.Consumer;
                 "osgi.command.function=checkout",
                 "osgi.command.function=cancel",
                 "osgi.command.function=demo",
-                "osgi.command.function=reconfig",
-                "osgi.command.function=search",
-                "osgi.command.function=review",
-                "osgi.command.function=recommend",
-                "osgi.command.function=watch",
-                "osgi.command.function=unwatch",
-                "osgi.command.function=alerts",
-                "osgi.command.function=age",
-                "osgi.command.function=clock"
+                "osgi.command.function=reconfig"
         }
 )
 public class BookMyShowCommands {
 
     private static final String MODULE4_PID = "com.group6.bms.module4.booking";
-    private static final String MODULE1_PID = "com.group6.bms.module1.discovery";
 
     @Reference(
             cardinality = ReferenceCardinality.OPTIONAL,
@@ -58,27 +46,11 @@ public class BookMyShowCommands {
             policy = ReferencePolicy.DYNAMIC,
             policyOption = ReferencePolicyOption.GREEDY
     )
-    private volatile MovieDiscoveryService movieDiscovery;
-
-    /** Same service as above; bms:clock reads its properties to see when a new clock setting has been applied. */
-    @Reference(
-            cardinality = ReferenceCardinality.OPTIONAL,
-            policy = ReferencePolicy.DYNAMIC,
-            policyOption = ReferencePolicyOption.GREEDY
-    )
-    private volatile ServiceReference<MovieDiscoveryService> movieDiscoveryRef;
-
-    @Reference(
-            cardinality = ReferenceCardinality.OPTIONAL,
-            policy = ReferencePolicy.DYNAMIC,
-            policyOption = ReferencePolicyOption.GREEDY
-    )
     private volatile ConfigurationAdmin configAdmin;
 
     @Activate
     protected void activate() {
         System.out.println("[OSGi Demo CLI] Gogo commands registered under scope 'bms' (bms:status, bms:shows, bms:hold, bms:release, bms:promo, bms:checkout, bms:cancel, bms:demo, bms:reconfig)");
-        System.out.println("[OSGi Demo CLI] Module 1 commands: bms:search, bms:review, bms:recommend, bms:watch, bms:unwatch, bms:alerts, bms:age, bms:clock");
     }
 
     public String status() {
@@ -247,140 +219,6 @@ public class BookMyShowCommands {
                 cancel.releasedSeats(), cancel.foodFlagReset());
         System.out.println("=== OSGi Module 4 Demo Complete ===");
     }
-
-    // ---------------------------------------------------------------- Module 1
-
-    /** M1.1, for example: bms:search scifiction english 8 now_showing. Use "any" to leave a filter out. */
-    public void search(String genre, String language, String minRating, String releaseStatus) {
-        module1("M1.1 SEARCH", svc -> {
-            Double rating;
-            try {
-                rating = filter(minRating) == null ? null : Double.valueOf(minRating.trim());
-            } catch (NumberFormatException ex) {
-                throw new IllegalArgumentException("INVALID_FILTER: minRating must be a number or 'any'.");
-            }
-            Map<String, Object> found = svc.searchAndRank(filter(genre), filter(language), rating, filter(releaseStatus));
-            System.out.printf("[M1.1 SEARCH] Result=%s | Relaxed filters=%s%n", found.get("result"), found.get("relaxedFilters"));
-            for (Object movie : (List<?>) found.get("movies")) {
-                Map<?, ?> m = (Map<?, ?>) movie;
-                System.out.println(movieLine(m) + (m.containsKey("matchScore")
-                        ? " | Match=" + m.get("matchScore") + " Missed=" + m.get("missedFilters") : ""));
-            }
-        });
-    }
-
-    /** M1.1 with no filters: every movie that has not ended, best rated first. */
-    public void search() {
-        search("any", "any", "any", "any");
-    }
-
-    private static String filter(String value) {
-        return value == null || value.isBlank() || "any".equalsIgnoreCase(value.trim()) ? null : value;
-    }
-
-    private static String movieLine(Map<?, ?> m) {
-        return String.format("  #%s %s | %s %s | Rating=%s | Age=%s | %s", m.get("movieId"), m.get("movieName"),
-                m.get("genre"), m.get("language"), m.get("rating"), m.get("ageRating"), m.get("releaseStatus"));
-    }
-
-    /** M1.2, for example: bms:review 1 2 10 "Great movie". */
-    public void review(int userId, int movieId, int score, String comment) {
-        module1("M1.2 REVIEW", svc -> {
-            Map<String, Object> r = svc.submitVerifiedReview(userId, movieId, score, comment);
-            System.out.printf("[M1.2 REVIEW] Accepted for %s | Score=%s | Rating %s -> %s (%s review(s))%n",
-                    r.get("movieName"), r.get("score"), r.get("oldRating"), r.get("newRating"), r.get("reviewCount"));
-        });
-    }
-
-    /** M1.3 */
-    public void recommend(int userId) {
-        module1("M1.3 RECOMMEND", svc -> {
-            List<Map<String, Object>> movies = svc.recommendMovies(userId, 5);
-            System.out.printf("[M1.3 RECOMMEND] %d movie(s) for user %d%n", movies.size(), userId);
-            for (Map<String, Object> m : movies) {
-                System.out.printf("%s | Score=%s | %s%s%n", movieLine(m), m.get("score"), m.get("reason"),
-                        Boolean.TRUE.equals(m.get("guardianRequired")) ? " | Guardian required" : "");
-            }
-        });
-    }
-
-    /** M1.4 Save a movie, to be alerted when it starts showing. */
-    public void watch(int userId, int movieId) {
-        module1("M1.4 WATCHLIST", svc -> System.out.println("[M1.4 WATCHLIST] " + svc.manageWatchlist(userId, movieId, true)));
-    }
-
-    public void unwatch(int userId, int movieId) {
-        module1("M1.4 WATCHLIST", svc -> System.out.println("[M1.4 WATCHLIST] " + svc.manageWatchlist(userId, movieId, false)));
-    }
-
-    /** M1.4 Staff check. The staff user ID is only needed once Module 5 is running. */
-    public void alerts() {
-        sendAlerts(null);
-    }
-
-    public void alerts(int staffUserId) {
-        sendAlerts(staffUserId);
-    }
-
-    private void sendAlerts(Integer staffUserId) {
-        module1("M1.4 ALERTS", svc -> System.out.println("[M1.4 ALERTS] " + svc.sendNowShowingAlerts(staffUserId)));
-    }
-
-    /** M1.5 */
-    public void age(int userId, int movieId) {
-        module1("M1.5 AGE CHECK", svc -> {
-            Map<String, Object> r = svc.checkAgeEligibility(userId, movieId);
-            System.out.printf("[M1.5 AGE CHECK] %s (%s) | Movie rated %s | %s%n",
-                    r.get("decision"), r.get("reasonCode"), r.get("ageRating"), r.get("reason"));
-        });
-    }
-
-    /** Demo only: sets how many hours Module 1's clock runs ahead of real time (0 = real time). */
-    public void clock(long hoursAhead) {
-        ConfigurationAdmin ca = this.configAdmin;
-        if (ca == null) {
-            System.out.println("[CONFIG ERROR] OSGi ConfigurationAdmin service is unavailable.");
-            return;
-        }
-        try {
-            Dictionary<String, Object> props = new Hashtable<>();
-            props.put("clockOffsetHours", hoursAhead);
-            ca.getConfiguration(MODULE1_PID, "?").update(props);
-            // ConfigAdmin applies the change in the background, so wait for it.
-            long deadline = System.currentTimeMillis() + 3000;
-            while (!clockIsSetTo(hoursAhead)) {
-                if (System.currentTimeMillis() > deadline) {
-                    System.out.println("[CONFIG ERROR] Saved, but Module 1 has not applied it. Is its bundle running?");
-                    return;
-                }
-                Thread.sleep(30);
-            }
-            System.out.printf("[M1 CLOCK] Module 1 now runs %d hour(s) ahead of real time. Module 4 is not affected.%n", hoursAhead);
-        } catch (Exception ex) {
-            System.out.println("[CONFIG ERROR] " + ex.getMessage());
-        }
-    }
-
-    private boolean clockIsSetTo(long hoursAhead) {
-        ServiceReference<MovieDiscoveryService> ref = this.movieDiscoveryRef;
-        return ref != null && Long.valueOf(hoursAhead).equals(ref.getProperty("clockOffsetHours"));
-    }
-
-    /** Runs a Module 1 command and prints a clear message if the bundle is stopped or the request is rejected. */
-    private void module1(String label, Consumer<MovieDiscoveryService> command) {
-        MovieDiscoveryService svc = this.movieDiscovery;
-        if (svc == null) {
-            System.out.println("[DEGRADED] Module 1 MovieDiscoveryService is currently UNAVAILABLE (bundle stopped).");
-            return;
-        }
-        try {
-            command.accept(svc);
-        } catch (RuntimeException ex) {
-            System.out.println("[" + label + " REJECTED] " + ex.getMessage());
-        }
-    }
-
-    // ---------------------------------------------------------------- Module 4
 
     private BookingLifecycleService requireService() {
         BookingLifecycleService svc = this.bookingService;

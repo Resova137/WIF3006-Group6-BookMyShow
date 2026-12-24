@@ -30,11 +30,14 @@ import java.util.function.Predicate;
  */
 @Component(
         service = MovieDiscoveryService.class,
-        configurationPid = "com.group6.bms.module1.discovery",
+        configurationPid = MovieDiscoveryServiceImpl.PID,
         configurationPolicy = ConfigurationPolicy.OPTIONAL,
         immediate = true
 )
 public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
+
+    static final String PID = "com.group6.bms.module1.discovery";
+    static final String CLOCK_OFFSET_HOURS = "clockOffsetHours";
 
     // M1.1 search
     private static final int GENRE_WEIGHT = 40;
@@ -65,10 +68,10 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
         System.out.println("[OSGi Module 1] Activated MovieDiscoveryService.");
     }
 
-    /** ConfigAdmin calls this when bms:clock changes the demo clock. */
+    /** ConfigAdmin calls this when m1:clock changes the demo clock. */
     @Modified
     protected void applyConfig(Map<String, Object> config) {
-        clock.setOffsetHours(config.get("clockOffsetHours") instanceof Number hours ? hours.longValue() : 0);
+        clock.setOffsetHours(config.get(CLOCK_OFFSET_HOURS) instanceof Number hours ? hours.longValue() : 0);
     }
 
     @Deactivate

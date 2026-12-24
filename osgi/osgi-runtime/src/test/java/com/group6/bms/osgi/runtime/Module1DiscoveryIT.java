@@ -32,7 +32,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Module 1 (Abdul Hafiz, 22001157) inside a real Felix container, with the real Module 4 bundle.
+ * Module 1 (Abdul Hafiz, 22001157) inside a real Felix container, with the real Module 2 and 4 bundles.
  * Modules 3 and 5 are not built yet, so tests that need them register a stand-in service.
  * Every test starts a new container, so no data is shared.
  */
@@ -299,6 +299,40 @@ class Module1DiscoveryIT {
         assertEquals("You watched 1 SCIFICTION movie(s)", module1.recommendMovies(NEW_CUSTOMER, 5).get(0).get("reason"));
     }
 
+    // Modules 1, 2 and 4 together
+
+    @Test
+    void customerCannotReviewAShowThatModule2Cancelled() throws Exception {
+        book(CUSTOMER, INTERSTELLAR_SHOW, "1A");
+        // Cancelling a show is not in the shared API, so use Module 2's own shell command.
+        Object hallCommands = commands("m2");
+        hallCommands.getClass().getMethod("cancel", int.class, String.class)
+                .invoke(hallCommands, INTERSTELLAR_SHOW, "Projector failure");
+        assertEquals("CANCELLED", service(BookingLifecycleService.class).listBookings().get(0).status());
+
+        setClock(6);
+        assertError("NOT_VERIFIED_VIEWER", () -> module1.submitVerifiedReview(CUSTOMER, INTERSTELLAR, 8, null));
+        assertEquals("Top rated", module1.recommendMovies(CUSTOMER, 5).get(0).get("reason"));
+    }
+
+    @Test
+    void stoppingModule1LeavesModules2And4Working() throws Exception {
+        bundle("module1-discovery").stop();
+        assertNull(ctx.getServiceReference(MovieDiscoveryService.class));
+        assertNull(ctx.getAllServiceReferences(null, "(osgi.command.scope=m1)"));
+        book(CUSTOMER, INTERSTELLAR_SHOW, "1A");
+        Object hallCommands = commands("m2");
+        hallCommands.getClass().getMethod("block", int.class, String.class, String.class)
+                .invoke(hallCommands, INTERSTELLAR_SHOW, "1B", "MAINTENANCE");
+        assertError("SEAT_BLOCKED", () -> service(BookingLifecycleService.class)
+                .createSeatHold(CUSTOMER, INTERSTELLAR_SHOW, List.of("1B"), 60L));
+
+        bundle("module1-discovery").start();
+        module1 = service(MovieDiscoveryService.class);
+        setClock(6);
+        assertEquals(9.17, module1.submitVerifiedReview(CUSTOMER, INTERSTELLAR, 10, null).get("newRating"));
+    }
+
     // Helpers
 
     /** Checks one row of the age table: a customer of this age against U, P12, 16, 18 and unrated movies. */
@@ -334,10 +368,13 @@ class Module1DiscoveryIT {
         return module4.checkout(hold.holdToken(), "CARD", "VISA-1234", null, Map.of()).bookingReference();
     }
 
-    /** Moves Module 1's clock through the real bms:clock command. */
+    private Object commands(String scope) throws Exception {
+        return ctx.getService(ctx.getAllServiceReferences(null, "(osgi.command.scope=" + scope + ")")[0]);
+    }
+
+    /** Moves Module 1's clock through the real m1:clock command. */
     private void setClock(long hoursAhead) throws Exception {
-        ServiceReference<?> ref = ctx.getAllServiceReferences(null, "(osgi.command.scope=bms)")[0];
-        Object commands = ctx.getService(ref);
+        Object commands = commands("m1");
         commands.getClass().getMethod("clock", long.class).invoke(commands, hoursAhead);
         assertEquals(hoursAhead, ctx.getServiceReference(MovieDiscoveryService.class).getProperty("clockOffsetHours"));
     }
