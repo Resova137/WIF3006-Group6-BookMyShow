@@ -123,9 +123,9 @@ class FelixContainerIT {
 
     @Test
     void allBundlesAreActiveAndManifestEncapsulationIsStrict() throws Exception {
-        // 1. Assert EVERY bundle in Felix reached Bundle.ACTIVE (System Bundle 0 + 12 deployed bundles = 13 total)
+        // 1. Assert EVERY bundle in Felix reached Bundle.ACTIVE (System Bundle 0 + 13 deployed bundles = 14 total, incl. Module 2 module2-hall)
         Bundle[] bundles = ctx.getBundles();
-        assertEquals(13, bundles.length, "Expected System Bundle 0 + 12 deployed runtime/Group 6 bundles = 13 total");
+        assertEquals(14, bundles.length, "Expected System Bundle 0 + 13 deployed runtime/Group 6 bundles = 14 total");
         for (Bundle b : bundles) {
             assertEquals(Bundle.ACTIVE, b.getState(),
                     "Bundle failed to activate: " + b.getSymbolicName() + " (state=" + b.getState() + ")");
@@ -194,6 +194,7 @@ class FelixContainerIT {
 
     @Test
     void module4FullLifecycleConcurrencyAndUat03PassInsideOsgi() throws Exception {
+        stopModule2Bundle(); // Module 2 change (Elysia): this test checks Module 4 on its own / with its own M2 stub
         BookingLifecycleService svc = awaitService(BookingLifecycleService.class, 5000);
         assertNotNull(svc, "BookingLifecycleService must be registered in OSGi Service Registry");
 
@@ -427,6 +428,7 @@ class FelixContainerIT {
 
     @Test
     void standaloneFallbackAndCinemaInitiatedFullRefundWorkWithoutPeerBundles() throws Exception {
+        stopModule2Bundle(); // Module 2 change (Elysia): this test checks Module 4 on its own / with its own M2 stub
         BookingLifecycleService svc = awaitService(BookingLifecycleService.class, 5000);
         assertNotNull(svc, "BookingLifecycleService must be active even when M1/M2/M3/M5 are absent");
 
@@ -481,6 +483,7 @@ class FelixContainerIT {
 
     @Test
     void dynamicCrossModuleServiceBindingHandlesAgeBlockedSeatsPricingLoyaltyAndPostCommitFailures() throws Exception {
+        stopModule2Bundle(); // Module 2 change (Elysia): this test checks Module 4 on its own / with its own M2 stub
         BookingLifecycleService svc = awaitService(BookingLifecycleService.class, 5000);
         assertNotNull(svc);
 
@@ -789,6 +792,153 @@ class FelixContainerIT {
                 () -> svc.checkout(fallbackHold.holdToken(), "CARD", "VISA-4242", null, Map.of(), 100));
         assertTrue(afterUnbind.getMessage().contains("LOYALTY_SERVICE_UNAVAILABLE"));
         svc.releaseSeatHold(fallbackHold.holdToken());
+    }
+
+    // =====================================================================
+    // Module 2 (Elysia Yung Shi Xi, 23004935): real module2-hall bundle working live with Module 4
+    // =====================================================================
+
+    @Test
+    void module2HallBundleWorksLiveWithModule4InsideOsgi() throws Exception {
+        // 1. Bundle is ACTIVE and strictly encapsulated (exports nothing, implementation is private)
+        Bundle m2Bundle = findBundle("com.group6.bms.osgi.module2-hall");
+        assertNotNull(m2Bundle, "module2-hall must be deployed");
+        assertEquals(Bundle.ACTIVE, m2Bundle.getState());
+        try (JarFile jf = new JarFile(findJar("module2-hall").toFile())) {
+            Manifest mf = jf.getManifest();
+            String exports = mf.getMainAttributes().getValue("Export-Package");
+            assertTrue(exports == null || exports.isBlank(), "module2-hall MUST NOT export packages, found: " + exports);
+            assertNotNull(jf.getJarEntry("com/group6/bms/module2/internal/HallOperationsServiceImpl.class"));
+            String provides = mf.getMainAttributes().getValue("Provide-Capability");
+            assertNotNull(provides);
+            assertTrue(provides.contains("com.group6.bms.api.module2.HallOperationsService"),
+                    "Must provide HallOperationsService capability");
+        }
+        Bundle demoCliBundle = findBundle("com.group6.bms.osgi.demo-cli");
+        assertThrows(ClassNotFoundException.class,
+                () -> demoCliBundle.loadClass("com.group6.bms.module2.internal.HallOperationsServiceImpl"),
+                "OSGi classloader isolation must hide Module 2's private implementation");
+
+        HallOperationsService m2 = awaitModule2Service(5000);
+        BookingLifecycleService m4 = awaitService(BookingLifecycleService.class, 5000);
+        assertNotNull(m2, "HallOperationsService must be registered by module2-hall");
+        assertNotNull(m4);
+        Object m2Cli = awaitServiceByFilter("(osgi.command.scope=m2)", 5000);
+        assertNotNull(m2Cli, "m2: Gogo commands must be registered");
+
+        // 2. M2.2 + Gap 7: a seat blocked by Module 2 is refused by Module 4
+        Map<String, Object> blocked = m2.updateSeatBlockStatus(1, List.of("2F"), "MAINTENANCE", true);
+        assertEquals("BLOCKED", blocked.get("action"));
+        IllegalStateException blockedEx = assertThrows(IllegalStateException.class,
+                () -> m4.createSeatHold(1, 1, List.of("2F"), 60L));
+        assertTrue(blockedEx.getMessage().contains("SEAT_BLOCKED"));
+
+        // 3. M2.3 + Link 2: Module 4 charges Module 2's dynamic price
+        BigDecimal expected = m2.calculateDynamicPrice(1, "1A", LocalDateTime.now());
+        SeatHoldDto pricedHold = m4.createSeatHold(1, 1, List.of("1A"), 60L);
+        assertEquals(0, expected.compareTo(pricedHold.seatSubtotal()),
+                "Module 4 hold must use Module 2 price " + expected + ", got " + pricedHold.seatSubtotal());
+        m4.releaseSeatHold(pricedHold.holdToken());
+
+        // 4. M2.4: cancelling a show refunds its bookings 100% through Module 4 and stops further sales
+        SeatHoldDto hold = m4.createSeatHold(5, 2, List.of("1C"), 60L);
+        CheckoutReceipt receipt = m4.checkout(hold.holdToken(), "CARD", "VISA-4242", null, Map.of(), 0);
+        assertEquals(List.of(receipt.bookingReference()), m2.detectAffectedBookings(2));
+        m2Cli.getClass().getMethod("cancel", int.class, String.class).invoke(m2Cli, 2, "Projector failure");
+        CheckoutReceipt after = m4.listBookings().stream()
+                .filter(b -> b.bookingReference().equals(receipt.bookingReference())).findFirst().orElseThrow();
+        assertEquals("CANCELLED", after.status(), "Module 2 must cancel the booking through Module 4");
+        assertTrue(m2.detectAffectedBookings(2).isEmpty());
+        assertTrue(m2.isSeatBlocked(2, "1D"), "every seat of a cancelled show counts as blocked");
+        IllegalStateException cancelledEx = assertThrows(IllegalStateException.class,
+                () -> m4.createSeatHold(5, 2, List.of("1D"), 60L));
+        assertTrue(cancelledEx.getMessage().contains("SEAT_BLOCKED"));
+
+        // 5. M2.5: occupancy is available through the shared contract
+        assertTrue(m2.calculateHallOccupancyRate(1) >= 0.0);
+
+        // 6. Hot-unplug Module 2: Module 4 keeps working (seat 2F sells at base price RM 28)
+        m2Bundle.stop();
+        assertFalse(module2ServiceRegistered(), "HallOperationsService must be unregistered when module2-hall stops");
+        SeatHoldDto noM2Hold = m4.createSeatHold(1, 1, List.of("2F"), 60L);
+        assertEquals(0, new BigDecimal("28.00").compareTo(noM2Hold.seatSubtotal()));
+        m4.releaseSeatHold(noM2Hold.holdToken());
+
+        // 7. Hot-restart Module 2: it rebinds and its data (the 2F block) is still there
+        m2Bundle.start();
+        HallOperationsService rebound = awaitModule2Service(5000);
+        assertNotNull(rebound, "HallOperationsService must come back when module2-hall restarts");
+        assertTrue(awaitTrue(() -> rebound.isSeatBlocked(1, "2F"), 3000));
+        long deadline = System.currentTimeMillis() + 3000;
+        boolean refused = false;
+        while (!refused && System.currentTimeMillis() < deadline) {
+            try {
+                SeatHoldDto h = m4.createSeatHold(1, 1, List.of("2F"), 60L);
+                m4.releaseSeatHold(h.holdToken());
+                Thread.sleep(50); // Module 4 has not rebound Module 2 yet
+            } catch (IllegalStateException ex) {
+                refused = ex.getMessage().contains("SEAT_BLOCKED");
+            }
+        }
+        assertTrue(refused, "after restart Module 4 must rebind Module 2 and refuse blocked seat 2F again");
+
+        // 8. Live ConfigAdmin change through m2:reconfig: dynamic pricing off -> base price, no restart
+        Object cliAfterRestart = awaitServiceByFilter("(osgi.command.scope=m2)", 5000);
+        cliAfterRestart.getClass().getMethod("reconfig", String.class, String.class)
+                .invoke(cliAfterRestart, "dynamicPricingEnabled", "false");
+        assertTrue(awaitTrue(() -> new BigDecimal("18.00")
+                        .compareTo(rebound.calculateDynamicPrice(1, "1B", LocalDateTime.now())) == 0, 3000),
+                "ConfigAdmin @Modified must switch Module 2 pricing off live");
+    }
+
+    private boolean awaitTrue(java.util.function.BooleanSupplier condition, long timeoutMs) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            if (condition.getAsBoolean()) {
+                return true;
+            }
+            Thread.sleep(50);
+        }
+        return condition.getAsBoolean();
+    }
+
+    /**
+     * Module 2 change (Elysia Yung Shi Xi): the real module2-hall bundle is now deployed. Tests that check
+     * Module 4's base prices or use their own Module 2 stub stop it first (OSGi hot-unplug), so Module 4
+     * runs exactly as before. The live Module 4 + Module 2 behaviour is tested in module2HallBundleWorksLiveWithModule4InsideOsgi.
+     */
+    private void stopModule2Bundle() throws Exception {
+        Bundle m2 = findBundle("com.group6.bms.osgi.module2-hall");
+        if (m2 != null && m2.getState() == Bundle.ACTIVE) {
+            m2.stop();
+        }
+        assertFalse(module2ServiceRegistered(), "HallOperationsService must be unregistered once module2-hall is stopped");
+    }
+
+    /**
+     * Module 2's component is registered as HallOperationsService AND its private HallAdminOperations
+     * (used by its own m2: Gogo commands). This test runs outside Felix with the module2-hall jar on its
+     * plain classpath, so it sees a different copy of the private class and Felix's class-space check
+     * hides the service from ctx.getServiceReference(Class). Real bundles (Module 4, demo-cli) cannot see
+     * the private class at all, so they bind normally. Here we look the service up without that check,
+     * the same way the Gogo command services are found with awaitServiceByFilter.
+     */
+    private HallOperationsService awaitModule2Service(long timeoutMs) throws Exception {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            ServiceReference<?>[] refs = ctx.getAllServiceReferences(HallOperationsService.class.getName(), null);
+            if (refs != null && refs.length > 0) {
+                Object svc = ctx.getService(refs[0]);
+                if (svc != null) return (HallOperationsService) svc;
+            }
+            Thread.sleep(50);
+        }
+        return null;
+    }
+
+    private boolean module2ServiceRegistered() throws Exception {
+        ServiceReference<?>[] refs = ctx.getAllServiceReferences(HallOperationsService.class.getName(), null);
+        return refs != null && refs.length > 0;
     }
 
     private DataSource openOsgiH2DataSource() throws Exception {
