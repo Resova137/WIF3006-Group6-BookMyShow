@@ -1,6 +1,8 @@
 package com.example.bookmyshow.module3.controller;
 
-import com.example.bookmyshow.module3.service.NotificationAnalyticsServiceImpl;
+import com.example.bookmyshow.module3.api.NotificationAnalyticsService;
+import com.example.bookmyshow.module5.api.AuthLoyaltyService;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -17,10 +19,14 @@ import java.util.Map;
 @RequestMapping("/api/v1/module3")
 public class NotificationAnalyticsController {
 
-        private final NotificationAnalyticsServiceImpl service;
+        private final NotificationAnalyticsService service;
+        private final ObjectProvider<AuthLoyaltyService> authLoyaltyServiceProvider;
 
-        public NotificationAnalyticsController(NotificationAnalyticsServiceImpl service) {
+        public NotificationAnalyticsController(
+                        NotificationAnalyticsService service,
+                        ObjectProvider<AuthLoyaltyService> authLoyaltyServiceProvider) {
                 this.service = service;
+                this.authLoyaltyServiceProvider = authLoyaltyServiceProvider;
         }
 
         /**
@@ -51,7 +57,8 @@ public class NotificationAnalyticsController {
         private int requireStaff(Authentication authentication) {
                 int userId = getAuthenticatedUserId(authentication);
 
-                if (!service.checkStaffRoleOptional(userId, "CINEMA_STAFF")) {
+                AuthLoyaltyService m5 = authLoyaltyServiceProvider.getIfAvailable();
+                if (m5 == null || !m5.hasRole(userId, "CINEMA_STAFF")) {
                         throw new AccessDeniedException(
                                         "You do not have permission to access this endpoint.");
                 }
