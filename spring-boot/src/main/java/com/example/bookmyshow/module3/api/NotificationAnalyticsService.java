@@ -32,6 +32,4 @@ public interface NotificationAnalyticsService {
 
     /** M3.5 On-demand CSV or PDF box-office report export. */
     byte[] exportBoxOfficeReport(String format, LocalDate fromDate, LocalDate toDate);
-
-    boolean checkStaffRoleOptional(int userId, String role);
 }

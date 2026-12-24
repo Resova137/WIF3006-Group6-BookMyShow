@@ -560,7 +560,6 @@ public class NotificationAnalyticsServiceImpl implements NotificationAnalyticsSe
         return lines;
     }
 
-    @Override
     public boolean checkStaffRoleOptional(int userId, String role) {
         AuthLoyaltyService m5 = authLoyaltyServiceProvider.getIfAvailable();
 

@@ -1,6 +1,6 @@
 package com.example.bookmyshow.module3.controller;
 
-import com.example.bookmyshow.module3.api.NotificationAnalyticsService;
+import com.example.bookmyshow.module3.service.NotificationAnalyticsServiceImpl;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -17,9 +17,9 @@ import java.util.Map;
 @RequestMapping("/api/v1/module3")
 public class NotificationAnalyticsController {
 
-        private final NotificationAnalyticsService service;
+        private final NotificationAnalyticsServiceImpl service;
 
-        public NotificationAnalyticsController(NotificationAnalyticsService service) {
+        public NotificationAnalyticsController(NotificationAnalyticsServiceImpl service) {
                 this.service = service;
         }
 

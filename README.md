@@ -14,7 +14,7 @@ This repository contains Group 6's dual component-model implementation of **Book
 | --- | --- | --- | --- | --- | --- |
 | **Module 1** | Abdul Hafiz Bin Abdul Rahim (`22001157`) | `@Hbdvddndl` | `feature/module-1` | Multi-criteria search, verified reviews & weighted rating, recommendations, watchlist alerts, age-rating (`U/P12/16/18`) validation | **Spring Boot implemented & merged to `main` (PR #1, M1.1–M1.5, 21/21 tests)**; OSGi bundle `module1-discovery` pending |
 | **Module 2** | Elysia Yung Shi Xi (`23004935`) | `@elysiayunggg` | `feature/module-2` | Showtime conflict & cleaning buffer, interactive seat map blocking, dynamic pricing, cancellation/rescheduling impact, hall utilisation | **Spring Boot (PR #2, M2.1–M2.5, demo page `/module2.html`, 30/30 tests) & OSGi bundle `module2-hall` (PR #5, M2.1–M2.5, `m2:` Gogo commands, 32/32 unit tests + 1/1 live M2+M4 Felix IT) merged to `main`** |
-| **Module 3** | Lim Qian Hui (`22091617`) | `@qianhui04` | `feature/module-3` | Pluggable simulated notification dispatcher, sold-out waitlist & auto-alert, box-office analytics, demand/cancellation trends, CSV/PDF export | Pure interface slot ready on `main` (PR #3 in revision) |
+| **Module 3** | Lim Qian Hui (`22091617`) | `@qianhui04` | `feature/module-3` | Pluggable simulated notification dispatcher, sold-out waitlist & auto-alert, box-office analytics, demand/cancellation trends, CSV/PDF export | **Spring Boot implemented & merged to `main` (PR #3, M3.1–M3.5, 24/24 tests)**; OSGi bundle `module3-analytics` pending |
 | **Module 4** | **Niu Bingkun (`22090512`, Leader)** | `@Resova137` | `main` | **M4.1** Timed seat hold & concurrency guard, **M4.2** Promo engine, **M4.3** Simulated checkout (`CARD/FPX/EWALLET`, optional `pointsToRedeem`) & offline ZXing QR, **M4.4** Tiered refund (`80%/50%/0%` or `100%` cinema-initiated) & seat release, **M4.5** F&B combo bundling (`ShowSeat.isFoodAttached`) | **Implemented & verified on `main` (Spring Boot + OSGi, 21/21 M4/cross-module/live M2 & M5 SB + 5/5 M4 Felix IT out of 6/6 total, incl. optional M3 hook)** |
 | **Module 5** | Sanchay A/L Ravindran (`24004588`) | `@SanchayCodes05` | `feature/module-5` | Registration & hashed JWT login, RBAC (`Admin/Cinema Staff/Customer`), loyalty accrual & tier upgrade, points redemption, account deactivation & audit log | **Spring Boot implemented & merged to `main` (PR #4, M5.1–M5.5, 59/59 tests)**; OSGi bundle `module5-auth` pending |
 
@@ -29,7 +29,7 @@ WIF3006-Group6-BookMyShow/
 │   │   ├── Controllers/ Models/ Repository/ Services/   # Preserved & bug-fixed upstream BookMyShow (11 endpoints)
 │   │   ├── module1/                                     # Complete Module 1 Spring Boot implementation (M1.1–M1.5)
 │   │   ├── module2/                                     # Complete Module 2 Spring Boot implementation (M2.1–M2.5)
-│   │   ├── module3/api/                                 # Clean pure Java interface for unmerged Module 3 (no empty stub)
+│   │   ├── module3/                                     # Complete Module 3 Spring Boot implementation (M3.1–M3.5)
 │   │   ├── module4/                                     # Complete Module 4 Spring Boot implementation (M4.1–M4.5)
 │   │   └── module5/                                     # Complete Module 5 Spring Boot implementation (M5.1–M5.5)
 │   └── src/main/resources/static/
@@ -44,7 +44,7 @@ WIF3006-Group6-BookMyShow/
 ├── docs/
 │   ├── uml/                      # Draw.io sources & PNGs (Figures 5.1–5.3, Module2_* diagrams & component mapping)
 │   ├── evidence/                 # Verified live screenshots & unedited Felix console transcripts (M4 & M2)
-│   ├── report/                   # Report code screenshots (`docs/report/figures/`)
+│   ├── report/                   # Report code screenshots (docs/report/figures/)
 │   ├── demo/                     # Part 2 live demonstration runbooks (M4 & M2)
 │   └── module5/                  # Module 5 report sections draft
 └── CONTRIBUTING.md               # Step-by-step teammate onboarding, branching & report budget guide
@@ -61,7 +61,7 @@ Prerequisites: **JDK 17 or JDK 21** (Maven Wrapper `.\mvnw.cmd` / `./mvnw` downl
 ```powershell
 cd spring-boot
 
-# Run full automated test suite (137/137 tests: 6 upstream/context + 21 M1 + 30 M2 + 21 M4/cross-module/live M2 & M5 + 59 M5; 0 skipped)
+# Run full automated test suite (161/161 tests: 6 upstream/context + 21 M1 + 30 M2 + 24 M3 + 21 M4/cross-module/live M2 & M5 + 59 M5; 0 skipped)
 .\mvnw.cmd clean test
 
 # Optional for live demos: bootstrap the first Module 5 ADMIN account via env vars
@@ -118,7 +118,7 @@ stop 0                    # Clean shutdown
 
 ## 4. Cross-Module Integration Contracts & Design Boundaries
 
-Both `spring-boot/` and `osgi/bookmyshow-api/` expose synchronized pure Java service contracts for Modules 1–5 (Modules 1, 2, 4, and 5 Spring Boot implementations and Modules 2 and 4 OSGi bundles are live on `main`; zero empty stub beans or bundles exist for unmerged modules):
+Both `spring-boot/` and `osgi/bookmyshow-api/` expose synchronized pure Java service contracts for Modules 1–5 (all five Spring Boot modules and Modules 2 and 4 OSGi bundles are live on `main`; zero empty stub bundles exist for unmerged OSGi modules):
 
 - **Module 1 (`MovieDiscoveryService`):** `checkAgeEligibility(int userId, int movieId)` returning `{eligible, reason}` (with backwards-compatible `default boolean isAgeEligible(...)`).
 - **Module 2 (`HallOperationsService`):** `isSeatBlocked(int showId, String seatNo)` for maintenance/VIP hold checks (Gap 7) and `List<String> detectAffectedBookings(int showId)` returning booking reference strings (Gap 3).
