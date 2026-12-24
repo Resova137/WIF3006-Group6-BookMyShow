@@ -505,7 +505,7 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
             }
             if (redeemed.compareTo(afterPromo) > 0) {
                 throw new BusinessValidationException("LOYALTY_DISCOUNT_EXCEEDS_PAYABLE",
-                        "Loyalty discount (RM " + redeemed.setScale(2, RoundingMode.HALF_UP).toPlainString()
+                        "Loyalty discount (RM " + formatDiscountForMessage(redeemed)
                                 + " for " + pointsToRedeem + " points) exceeds payable amount (RM "
                                 + afterPromo.toPlainString()
                                 + "). Reduce pointsToRedeem so no loyalty points are wasted; your seat hold remains active.");
@@ -970,6 +970,13 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                 .map(String::trim)
                 .filter(s -> !s.isEmpty())
                 .toList();
+    }
+
+    private String formatDiscountForMessage(BigDecimal value) {
+        BigDecimal stripped = value.stripTrailingZeros();
+        return stripped.scale() > 2
+                ? stripped.toPlainString()
+                : value.setScale(2, RoundingMode.HALF_UP).toPlainString();
     }
 
     private boolean isAgeEligibilityApproved(Map<String, Object> result) {

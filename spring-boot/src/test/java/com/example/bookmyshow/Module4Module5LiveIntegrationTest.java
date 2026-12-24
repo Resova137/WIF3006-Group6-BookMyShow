@@ -4,6 +4,7 @@ import com.example.bookmyshow.Models.ShowSeat;
 import com.example.bookmyshow.module4.dto.CheckoutRequest;
 import com.example.bookmyshow.module4.dto.SeatHoldRequest;
 import com.example.bookmyshow.module4.dto.SeatHoldResponse;
+import com.example.bookmyshow.module4.enums.DiscountType;
 import com.example.bookmyshow.module4.enums.HoldStatus;
 import com.example.bookmyshow.module4.enums.PaymentMethod;
 import com.example.bookmyshow.module4.model.PromoCode;
@@ -30,6 +31,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -234,6 +237,79 @@ class Module4Module5LiveIntegrationTest {
 
         assertThat(loyaltyAccountRepository.findByUserId(userId).orElseThrow().getPointsBalance()).isEqualTo(523);
         assertThat(loyaltyAccountRepository.findByUserId(userId).orElseThrow().getLifetimePoints()).isEqualTo(23);
+    }
+
+    @Test
+    void hundredPercentPromoRejectsLoyaltyRedemptionWithoutTouchingModule5ThenZeroPointRetrySucceeds() throws Exception {
+        int userId = registerCustomer("free100");
+        setBalance(userId, 5000);
+
+        PromoCode free100 = promoCodeRepository.save(PromoCode.builder()
+                .code("FREE100_LIVE")
+                .description("100% live test promo")
+                .discountType(DiscountType.PERCENTAGE)
+                .discountValue(new BigDecimal("100.00"))
+                .minSpend(BigDecimal.ZERO)
+                .requiresCombo(false)
+                .validFrom(LocalDateTime.now().minusDays(1))
+                .validUntil(LocalDateTime.now().plusDays(7))
+                .maxUses(10)
+                .usedCount(0)
+                .active(true)
+                .build());
+        try {
+            // Show 3 seat 1B is Classic RM 18.00; FREE100_LIVE brings afterPromo to RM 0.00
+            SeatHoldResponse hold = bookingService.createSeatHold(SeatHoldRequest.builder()
+                    .userId(userId).showId(3).seatNumbers(List.of("1B")).build());
+
+            CheckoutRequest withPoints = CheckoutRequest.builder()
+                    .holdToken(hold.getHoldToken())
+                    .paymentMethod(PaymentMethod.EWALLET)
+                    .paymentDetails("TNG-8888")
+                    .promoCode("FREE100_LIVE")
+                    .pointsToRedeem(100)
+                    .build();
+            mockMvc.perform(post("/api/v1/module4/checkout")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(withPoints)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errorCode").value("LOYALTY_DISCOUNT_EXCEEDS_PAYABLE"));
+
+            assertThat(loyaltyAccountRepository.findByUserId(userId).orElseThrow().getPointsBalance()).isEqualTo(5000);
+            assertThat(loyaltyTransactionRepository.findByUserIdOrderByCreatedAtDescIdDesc(userId)).isEmpty();
+            assertThat(auditLogRepository.findByTargetUserIdOrderByCreatedAtDescIdDesc(userId))
+                    .noneMatch(log -> log.getAction() == AuditAction.POINTS_REDEEMED || log.getAction() == AuditAction.POINTS_ACCRUED);
+            assertThat(promoCodeRepository.findByCodeIgnoreCase("FREE100_LIVE").orElseThrow().getUsedCount()).isEqualTo(0);
+            assertThat(bookingService.getSeatHold(hold.getHoldToken()).getStatus()).isEqualTo(HoldStatus.ACTIVE);
+
+            // Retrying the same hold with pointsToRedeem=0 succeeds cleanly with RM 0.00 paid and 0-pt EARN record
+            CheckoutRequest zeroPoints = CheckoutRequest.builder()
+                    .holdToken(hold.getHoldToken())
+                    .paymentMethod(PaymentMethod.EWALLET)
+                    .paymentDetails("TNG-8888")
+                    .promoCode("FREE100_LIVE")
+                    .pointsToRedeem(0)
+                    .build();
+            mockMvc.perform(post("/api/v1/module4/checkout")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(zeroPoints)))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.pointsRedeemed").value(0))
+                    .andExpect(jsonPath("$.loyaltyDiscountAmount").value(0.00))
+                    .andExpect(jsonPath("$.discountAmount").value(18.00))
+                    .andExpect(jsonPath("$.totalPaid").value(0.00));
+
+            assertThat(loyaltyAccountRepository.findByUserId(userId).orElseThrow().getPointsBalance()).isEqualTo(5000);
+            assertThat(promoCodeRepository.findByCodeIgnoreCase("FREE100_LIVE").orElseThrow().getUsedCount()).isEqualTo(1);
+            assertThat(loyaltyTransactionRepository.findByUserIdOrderByCreatedAtDescIdDesc(userId))
+                    .filteredOn(t -> t.getType() == LoyaltyTransactionType.REDEEM)
+                    .isEmpty();
+            assertThat(loyaltyTransactionRepository.findByUserIdOrderByCreatedAtDescIdDesc(userId))
+                    .filteredOn(t -> t.getType() == LoyaltyTransactionType.EARN)
+                    .hasSize(1);
+        } finally {
+            promoCodeRepository.deleteById(free100.getId());
+        }
     }
 
     private int registerCustomer(String prefix) throws Exception {

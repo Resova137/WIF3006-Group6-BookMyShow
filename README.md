@@ -15,7 +15,7 @@ This repository contains Group 6's dual component-model implementation of **Book
 | **Module 1** | Abdul Hafiz Bin Abdul Rahim (`22001157`) | `@Hbdvddndl` | `feature/module-1` | Multi-criteria search, verified reviews & weighted rating, recommendations, watchlist alerts, age-rating (`U/P12/16/18`) validation | **Spring Boot implemented & merged to `main` (PR #1, M1.1–M1.5, 21/21 tests)**; OSGi bundle `module1-discovery` pending |
 | **Module 2** | Elysia Yung Shi Xi (`23004935`) | `@elysiayunggg` | `feature/module-2` | Showtime conflict & cleaning buffer, interactive seat map blocking, dynamic pricing, cancellation/rescheduling impact, hall utilisation | **Spring Boot implemented & merged to `main` (PR #2, M2.1–M2.5, demo page `/module2.html`, 30/30 tests)**; OSGi bundle `module2-hall` pending |
 | **Module 3** | Lim Qian Hui (`22091617`) | `@qianhui04` | `feature/module-3` | Pluggable simulated notification dispatcher, sold-out waitlist & auto-alert, box-office analytics, demand/cancellation trends, CSV/PDF export | Pure interface slot ready on `main` (PR #3 in revision) |
-| **Module 4** | **Niu Bingkun (`22090512`, Leader)** | `@Resova137` | `main` | **M4.1** Timed seat hold & concurrency guard, **M4.2** Promo engine, **M4.3** Simulated checkout (`CARD/FPX/EWALLET`, optional `pointsToRedeem`) & offline ZXing QR, **M4.4** Tiered refund (`80%/50%/0%` or `100%` cinema-initiated) & seat release, **M4.5** F&B combo bundling (`ShowSeat.isFoodAttached`) | **Implemented & verified on `main` (Spring Boot + OSGi, 20/20 M4/cross-module/live M2 & M5 SB + 5/5 OSGi tests, incl. optional M3 hook)** |
+| **Module 4** | **Niu Bingkun (`22090512`, Leader)** | `@Resova137` | `main` | **M4.1** Timed seat hold & concurrency guard, **M4.2** Promo engine, **M4.3** Simulated checkout (`CARD/FPX/EWALLET`, optional `pointsToRedeem`) & offline ZXing QR, **M4.4** Tiered refund (`80%/50%/0%` or `100%` cinema-initiated) & seat release, **M4.5** F&B combo bundling (`ShowSeat.isFoodAttached`) | **Implemented & verified on `main` (Spring Boot + OSGi, 21/21 M4/cross-module/live M2 & M5 SB + 5/5 OSGi tests, incl. optional M3 hook)** |
 | **Module 5** | Sanchay A/L Ravindran (`24004588`) | `@SanchayCodes05` | `feature/module-5` | Registration & hashed JWT login, RBAC (`Admin/Cinema Staff/Customer`), loyalty accrual & tier upgrade, points redemption, account deactivation & audit log | **Spring Boot implemented & merged to `main` (PR #4, M5.1–M5.5, 59/59 tests)**; OSGi bundle `module5-auth` pending |
 
 ---
@@ -43,7 +43,8 @@ WIF3006-Group6-BookMyShow/
 ├── docs/
 │   ├── uml/                      # Draw.io source files (.drawio) and exported PNGs (Figures 5.1, 5.2, 5.3)
 │   ├── evidence/                 # Verified live screenshots & unedited Felix console transcripts
-│   └── demo/                     # Part 2 live demonstration runbook
+│   ├── demo/                     # Part 2 live demonstration runbooks (M4 & M2)
+│   └── module5/                  # Module 5 report sections draft
 └── CONTRIBUTING.md               # Step-by-step teammate onboarding, branching & report budget guide
 ```
 
@@ -58,7 +59,7 @@ Prerequisites: **JDK 17 or JDK 21** (Maven Wrapper `.\mvnw.cmd` / `./mvnw` downl
 ```powershell
 cd spring-boot
 
-# Run full automated test suite (133/133 tests: 3 upstream/context + 21 M1 + 30 M2 + 20 M4/cross-module/live M2 & M5 + 59 M5; 0 skipped)
+# Run full automated test suite (137/137 tests: 6 upstream/context + 21 M1 + 30 M2 + 21 M4/cross-module/live M2 & M5 + 59 M5; 0 skipped)
 .\mvnw.cmd clean test
 
 # Optional for live demos: bootstrap the first Module 5 ADMIN account via env vars

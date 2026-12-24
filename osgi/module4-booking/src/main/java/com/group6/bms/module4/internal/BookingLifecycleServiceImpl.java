@@ -700,7 +700,7 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                     if (redeemed.compareTo(afterPromo) > 0) {
                         throw new IllegalArgumentException(
                                 "LOYALTY_DISCOUNT_EXCEEDS_PAYABLE: Loyalty discount (RM "
-                                + redeemed.setScale(2, RoundingMode.HALF_UP).toPlainString()
+                                + formatDiscountForMessage(redeemed)
                                 + " for " + pointsToRedeem + " points) exceeds payable amount (RM "
                                 + afterPromo.toPlainString()
                                 + "). Reduce pointsToRedeem so no loyalty points are wasted. Hold "
@@ -1120,6 +1120,13 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
         if (raw == null) return List.of();
         return raw.stream().filter(Objects::nonNull).map(s -> s.trim().toUpperCase(Locale.ROOT))
                 .filter(s -> !s.isEmpty()).distinct().sorted().toList();
+    }
+
+    private String formatDiscountForMessage(BigDecimal value) {
+        BigDecimal stripped = value.stripTrailingZeros();
+        return stripped.scale() > 2
+                ? stripped.toPlainString()
+                : value.setScale(2, RoundingMode.HALF_UP).toPlainString();
     }
 
     private boolean isAgeEligibilityApproved(Map<String, Object> result) {
