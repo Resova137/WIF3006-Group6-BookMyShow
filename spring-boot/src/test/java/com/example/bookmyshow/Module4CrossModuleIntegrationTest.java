@@ -293,23 +293,43 @@ class Module4CrossModuleIntegrationTest {
         // Cleanup
         bookingService.cancelBooking(receipt.getBookingReference(), new CancelBookingRequest("cleanup"));
 
-        // 5. Points discount exceeding remaining total clamps totalPaid safely at RM 0.00 (never negative)
+        // 5. Points discount exceeding payable amount is rejected with 400 LOYALTY_DISCOUNT_EXCEEDS_PAYABLE
+        //    so Spring rolls back M5's joined redemption and keeps the seat hold ACTIVE (zero wasted points).
         stubM5.reset();
         stubM5.setRedeemDiscount(new BigDecimal("999.00"));
         SeatHoldResponse capHold = bookingService.createSeatHold(
                 SeatHoldRequest.builder().userId(1).showId(1).seatNumbers(List.of("2C")).build());
-        CheckoutResponse capReceipt = bookingService.checkout(CheckoutRequest.builder()
+        CheckoutRequest overRedeemReq = CheckoutRequest.builder()
                 .holdToken(capHold.getHoldToken())
                 .paymentMethod(PaymentMethod.CARD)
                 .paymentDetails("VISA-4242")
                 .pointsToRedeem(5000)
+                .build();
+        mockMvc.perform(post("/api/v1/module4/checkout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(overRedeemReq)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("LOYALTY_DISCOUNT_EXCEEDS_PAYABLE"));
+        assertThat(stubM5.getRedeemCalls()).isEqualTo(1);
+        assertThat(stubM5.getAccrueCalls()).isEqualTo(0);
+        assertThat(bookingService.getSeatHold(capHold.getHoldToken()).getStatus()).isEqualTo(HoldStatus.ACTIVE);
+
+        // 5b. Exact-match loyalty discount (RM 28.00 on RM 28.00 seat 2C) succeeds with totalPaid = RM 0.00
+        stubM5.reset();
+        stubM5.setRedeemDiscount(new BigDecimal("28.00"));
+        CheckoutResponse exactMatchReceipt = bookingService.checkout(CheckoutRequest.builder()
+                .holdToken(capHold.getHoldToken())
+                .paymentMethod(PaymentMethod.CARD)
+                .paymentDetails("VISA-4242")
+                .pointsToRedeem(2800)
                 .build());
-        assertThat(capReceipt.getLoyaltyDiscountAmount()).isEqualByComparingTo("28.00");
-        assertThat(capReceipt.getDiscountAmount()).isEqualByComparingTo("28.00");
-        assertThat(capReceipt.getTotalPaid()).isEqualByComparingTo("0.00");
+        assertThat(exactMatchReceipt.getLoyaltyDiscountAmount()).isEqualByComparingTo("28.00");
+        assertThat(exactMatchReceipt.getDiscountAmount()).isEqualByComparingTo("28.00");
+        assertThat(exactMatchReceipt.getTotalPaid()).isEqualByComparingTo("0.00");
+        assertThat(exactMatchReceipt.getPointsRedeemed()).isEqualTo(2800);
         assertThat(stubM5.getRedeemCalls()).isEqualTo(1);
         assertThat(stubM5.getAccrueCalls()).isEqualTo(1);
-        bookingService.cancelBooking(capReceipt.getBookingReference(), new CancelBookingRequest("cleanup"));
+        bookingService.cancelBooking(exactMatchReceipt.getBookingReference(), new CancelBookingRequest("cleanup"));
 
         // 6. When M5 is present but pointsToRedeem=0, redeemPointsForDiscount is NOT called while accrueLoyaltyPoints IS called
         stubM5.reset();

@@ -681,6 +681,15 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                 int appliedPointsRedeemed = 0;
                 BigDecimal loyaltyDiscount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
                 if (pointsToRedeem > 0) {
+                    if (afterPromo.compareTo(BigDecimal.ZERO) <= 0) {
+                        throw new IllegalArgumentException(
+                                "LOYALTY_DISCOUNT_EXCEEDS_PAYABLE: Order payable amount after promo is already RM 0.00; "
+                                + "set pointsToRedeem=0 so no loyalty points are wasted. Hold " + holdToken + " remains ACTIVE.");
+                    }
+                    // Parity with Spring Boot: reject redemptions whose discount exceeds the payable amount
+                    // so Module 4 rolls back its local JDBC transaction and keeps the hold ACTIVE.
+                    // Note: OSGi bundles use separate persistence stores without JTA/XA; if a future OSGi M5 bundle
+                    // commits inside redeemPointsForDiscount, rolling back M4's JDBC connection does not undo M5's DB.
                     BigDecimal redeemed = m5.redeemPointsForDiscount(hold.userId(), pointsToRedeem);
                     if (redeemed == null) {
                         redeemed = BigDecimal.ZERO;
@@ -688,7 +697,16 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                     if (redeemed.compareTo(BigDecimal.ZERO) < 0) {
                         throw new IllegalArgumentException("INVALID_LOYALTY_DISCOUNT: Loyalty points discount cannot be negative.");
                     }
-                    loyaltyDiscount = redeemed.min(afterPromo).setScale(2, RoundingMode.HALF_UP);
+                    if (redeemed.compareTo(afterPromo) > 0) {
+                        throw new IllegalArgumentException(
+                                "LOYALTY_DISCOUNT_EXCEEDS_PAYABLE: Loyalty discount (RM "
+                                + redeemed.setScale(2, RoundingMode.HALF_UP).toPlainString()
+                                + " for " + pointsToRedeem + " points) exceeds payable amount (RM "
+                                + afterPromo.toPlainString()
+                                + "). Reduce pointsToRedeem so no loyalty points are wasted. Hold "
+                                + holdToken + " remains ACTIVE.");
+                    }
+                    loyaltyDiscount = redeemed.setScale(2, RoundingMode.HALF_UP);
                     appliedPointsRedeemed = pointsToRedeem;
                 }
 

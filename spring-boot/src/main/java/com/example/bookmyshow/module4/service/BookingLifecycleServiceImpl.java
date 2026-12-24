@@ -480,6 +480,10 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
         int appliedPointsRedeemed = 0;
         BigDecimal loyaltyDiscount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         if (pointsToRedeem > 0) {
+            if (afterPromo.compareTo(BigDecimal.ZERO) <= 0) {
+                throw new BusinessValidationException("LOYALTY_DISCOUNT_EXCEEDS_PAYABLE",
+                        "Order payable amount after promo is already RM 0.00; set pointsToRedeem=0 so no loyalty points are wasted. Your seat hold remains active.");
+            }
             BigDecimal redeemed;
             try {
                 redeemed = m5.redeemPointsForDiscount(user.getId(), pointsToRedeem);
@@ -499,7 +503,14 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                 throw new BusinessValidationException("INVALID_LOYALTY_DISCOUNT",
                         "Loyalty points discount cannot be negative.");
             }
-            loyaltyDiscount = redeemed.min(afterPromo).setScale(2, RoundingMode.HALF_UP);
+            if (redeemed.compareTo(afterPromo) > 0) {
+                throw new BusinessValidationException("LOYALTY_DISCOUNT_EXCEEDS_PAYABLE",
+                        "Loyalty discount (RM " + redeemed.setScale(2, RoundingMode.HALF_UP).toPlainString()
+                                + " for " + pointsToRedeem + " points) exceeds payable amount (RM "
+                                + afterPromo.toPlainString()
+                                + "). Reduce pointsToRedeem so no loyalty points are wasted; your seat hold remains active.");
+            }
+            loyaltyDiscount = redeemed.setScale(2, RoundingMode.HALF_UP);
             appliedPointsRedeemed = pointsToRedeem;
         }
 

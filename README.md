@@ -14,9 +14,9 @@ This repository contains Group 6's dual component-model implementation of **Book
 | --- | --- | --- | --- | --- | --- |
 | **Module 1** | Abdul Hafiz Bin Abdul Rahim (`22001157`) | `@Hbdvddndl` | `feature/module-1` | Multi-criteria search, verified reviews & weighted rating, recommendations, watchlist alerts, age-rating (`U/P12/16/18`) validation | **Spring Boot implemented & merged to `main` (PR #1, M1.1–M1.5, 21/21 tests)**; OSGi bundle `module1-discovery` pending |
 | **Module 2** | Elysia Yung Shi Xi (`23004935`) | `@elysiayunggg` | `feature/module-2` | Showtime conflict & cleaning buffer, interactive seat map blocking, dynamic pricing, cancellation/rescheduling impact, hall utilisation | **Spring Boot implemented & merged to `main` (PR #2, M2.1–M2.5, demo page `/module2.html`, 30/30 tests)**; OSGi bundle `module2-hall` pending |
-| **Module 3** | Lim Qian Hui (`22091617`) | `@qianhui04` | `feature/module-3` | Pluggable simulated notification dispatcher, sold-out waitlist & auto-alert, box-office analytics, demand/cancellation trends, CSV/PDF export | Pure interface slot ready |
-| **Module 4** | **Niu Bingkun (`22090512`, Leader)** | `@Resova137` | `main` | **M4.1** Timed seat hold & concurrency guard, **M4.2** Promo engine, **M4.3** Simulated checkout (`CARD/FPX/EWALLET`, optional `pointsToRedeem`) & offline ZXing QR, **M4.4** Tiered refund (`80%/50%/0%` or `100%` cinema-initiated) & seat release, **M4.5** F&B combo bundling (`ShowSeat.isFoodAttached`) | **Implemented & verified on `main` (Spring Boot + OSGi, 17/17 M4 SB + 5/5 OSGi tests, incl. live M1/M2 integration & optional M3/M5 hooks)** |
-| **Module 5** | Sanchay A/L Ravindran (`24004588`) | `@SanchayCodes05` | `feature/module-5` | Registration & hashed JWT login, RBAC (`Admin/Cinema Staff/Customer`), loyalty accrual & tier upgrade, points redemption, account deactivation & audit log | Pure interface slot ready |
+| **Module 3** | Lim Qian Hui (`22091617`) | `@qianhui04` | `feature/module-3` | Pluggable simulated notification dispatcher, sold-out waitlist & auto-alert, box-office analytics, demand/cancellation trends, CSV/PDF export | Pure interface slot ready on `main` (PR #3 in revision) |
+| **Module 4** | **Niu Bingkun (`22090512`, Leader)** | `@Resova137` | `main` | **M4.1** Timed seat hold & concurrency guard, **M4.2** Promo engine, **M4.3** Simulated checkout (`CARD/FPX/EWALLET`, optional `pointsToRedeem`) & offline ZXing QR, **M4.4** Tiered refund (`80%/50%/0%` or `100%` cinema-initiated) & seat release, **M4.5** F&B combo bundling (`ShowSeat.isFoodAttached`) | **Implemented & verified on `main` (Spring Boot + OSGi, 20/20 M4/cross-module/live M2 & M5 SB + 5/5 OSGi tests, incl. optional M3 hook)** |
+| **Module 5** | Sanchay A/L Ravindran (`24004588`) | `@SanchayCodes05` | `feature/module-5` | Registration & hashed JWT login, RBAC (`Admin/Cinema Staff/Customer`), loyalty accrual & tier upgrade, points redemption, account deactivation & audit log | **Spring Boot implemented & merged to `main` (PR #4, M5.1–M5.5, 59/59 tests)**; OSGi bundle `module5-auth` pending |
 
 ---
 
@@ -29,8 +29,9 @@ WIF3006-Group6-BookMyShow/
 │   │   ├── Controllers/ Models/ Repository/ Services/   # Preserved & bug-fixed upstream BookMyShow (11 endpoints)
 │   │   ├── module1/                                     # Complete Module 1 Spring Boot implementation (M1.1–M1.5)
 │   │   ├── module2/                                     # Complete Module 2 Spring Boot implementation (M2.1–M2.5)
-│   │   ├── module{3,5}/api/                             # Clean pure Java interfaces for unmerged modules (no empty stubs)
-│   │   └── module4/                                     # Complete Module 4 Spring Boot implementation (M4.1–M4.5)
+│   │   ├── module3/api/                                 # Clean pure Java interface for unmerged Module 3 (no empty stub)
+│   │   ├── module4/                                     # Complete Module 4 Spring Boot implementation (M4.1–M4.5)
+│   │   └── module5/                                     # Complete Module 5 Spring Boot implementation (M5.1–M5.5)
 │   └── src/main/resources/static/
 │       ├── index.html                                   # Self-contained offline-capable Module 4 demo Web UI
 │       └── module2.html                                 # Interactive Module 2 Hall Operations & Pricing demo Web UI
@@ -57,8 +58,15 @@ Prerequisites: **JDK 17 or JDK 21** (Maven Wrapper `.\mvnw.cmd` / `./mvnw` downl
 ```powershell
 cd spring-boot
 
-# Run full automated test suite (70/70 tests: 2 upstream/context + 21 M1 + 30 M2 + 17 M4/cross-module/UAT-03)
+# Run full automated test suite (133/133 tests: 3 upstream/context + 21 M1 + 30 M2 + 20 M4/cross-module/live M2 & M5 + 59 M5; 0 skipped)
 .\mvnw.cmd clean test
+
+# Optional for live demos: bootstrap the first Module 5 ADMIN account via env vars
+# (needed to exercise M5 admin/RBAC/audit endpoints and promote CINEMA_STAFF accounts for M1/M2 staff actions)
+$env:BMS_ADMIN_EMAIL = "admin@bookmyshow.local"
+$env:BMS_ADMIN_PASSWORD = "AdminPass123"
+# Optional: supply a >=32-byte secret so issued JWTs stay valid across restarts
+$env:BMS_JWT_SECRET = "change-me-demo-jwt-secret-at-least-32-bytes"
 
 # Start application on http://localhost:8080 (embedded H2 in MySQL compatibility mode)
 .\mvnw.cmd spring-boot:run
@@ -101,13 +109,13 @@ stop 0                    # Clean shutdown
 
 ## 4. Cross-Module Integration Contracts & Design Boundaries
 
-Both `spring-boot/` and `osgi/bookmyshow-api/` expose synchronized pure Java service contracts for Modules 1–5 (zero empty stub beans or bundles exist for unmerged modules):
+Both `spring-boot/` and `osgi/bookmyshow-api/` expose synchronized pure Java service contracts for Modules 1–5 (Modules 1, 2, 4, and 5 Spring Boot implementations are live on `main`; zero empty stub beans or bundles exist for unmerged modules):
 
 - **Module 1 (`MovieDiscoveryService`):** `checkAgeEligibility(int userId, int movieId)` returning `{eligible, reason}` (with backwards-compatible `default boolean isAgeEligible(...)`).
 - **Module 2 (`HallOperationsService`):** `isSeatBlocked(int showId, String seatNo)` for maintenance/VIP hold checks (Gap 7) and `List<String> detectAffectedBookings(int showId)` returning booking reference strings (Gap 3).
 - **Module 3 (`NotificationAnalyticsService`):** `joinWaitlist(int userId, int showId)` (Gap 5) alongside `notifyWaitlistOnSeatRelease(int showId, int releasedSeatCount)`.
 - **Module 4 (`BookingLifecycleService`):** Optional `pointsToRedeem` on checkout (default `0`, backwards-compatible overloads retained) and optional `cinemaInitiated` flag on cancellation (default `false` for `80%/50%/0%` tiers; `true` grants a `100%` full refund for cinema-cancelled shows, Gap 4).
-- **Optional Wiring & Failure Isolation:** Module 4 binds Modules 1, 2, 3 and 5 optionally (`ObjectProvider<...>` in Spring Boot; `@Reference(OPTIONAL, DYNAMIC, GREEDY)` on `volatile` fields in OSGi) so Module 4 works standalone without circular dependencies. Points redemption runs strictly after payment validation passes, while loyalty points accrual (`M5.accrueLoyaltyPoints`) and waitlist alerts (`M3.notifyWaitlistOnSeatRelease`) run post-commit in isolated transactions so downstream failures never roll back saved bookings or cancellations.
+- **Optional Wiring & Failure Isolation:** Module 4 binds Modules 1, 2, 3 and 5 optionally (`ObjectProvider<...>` in Spring Boot; `@Reference(OPTIONAL, DYNAMIC, GREEDY)` on `volatile` fields in OSGi) so Module 4 works standalone without circular dependencies. Points redemption runs strictly after payment validation passes and rejects over-sized redemptions (`400 LOYALTY_DISCOUNT_EXCEEDS_PAYABLE`) so Spring atomically rolls back Module 5's joined redemption transaction and preserves the active seat hold without wasting points, while loyalty points accrual (`M5.accrueLoyaltyPoints`) and waitlist alerts (`M3.notifyWaitlistOnSeatRelease`) run post-commit in isolated transactions so downstream failures never roll back saved bookings or cancellations.
 - **Gap 6 Design Boundary (No Loyalty Points Reversal on Cancellation):** By explicit group agreement, loyalty points previously accrued on a confirmed booking are **not** reversed or clawed back when a booking is subsequently cancelled; `AuthLoyaltyService` intentionally omits a points-reversal method.
 
 ---

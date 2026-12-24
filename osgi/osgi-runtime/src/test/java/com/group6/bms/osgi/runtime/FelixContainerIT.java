@@ -697,6 +697,28 @@ class FelixContainerIT {
             assertEquals(bookingsBefore, svc.listBookings().size(), "Blocked mid-hold checkout must not persist a booking");
             m2BlockedSeats.remove("1:1D");
             svc.releaseSeatHold(midBlockHold.holdToken());
+
+            // 6e. Over-redemption parity in OSGi: discount exceeding payable is rejected (hold stays ACTIVE, zero booking/accrual),
+            //     while exact-match discount (RM 18.00 on RM 18.00) succeeds with totalPaid = RM 0.00.
+            SeatHoldDto overRedeemHold = svc.createSeatHold(1, 3, List.of("1D"), 60L);
+            m5RedeemDiscount.set(new BigDecimal("20.00"));
+            int bookingsBeforeOver = svc.listBookings().size();
+            int accrueBeforeOver = m5AccrueCalls.get();
+            IllegalArgumentException overRedeemEx = assertThrows(IllegalArgumentException.class,
+                    () -> svc.checkout(overRedeemHold.holdToken(), "CARD", "VISA-4242", null, Map.of(), 2000));
+            assertTrue(overRedeemEx.getMessage().contains("LOYALTY_DISCOUNT_EXCEEDS_PAYABLE"));
+            assertEquals("ACTIVE", svc.getSeatHold(overRedeemHold.holdToken()).status());
+            assertEquals(bookingsBeforeOver, svc.listBookings().size());
+            assertEquals(accrueBeforeOver, m5AccrueCalls.get());
+
+            m5ThrowOnAccrue.set(false);
+            m5RedeemDiscount.set(new BigDecimal("18.00"));
+            CheckoutReceipt exactMatchReceipt = svc.checkout(overRedeemHold.holdToken(), "CARD", "VISA-4242", null, Map.of(), 1800);
+            assertEquals("CONFIRMED", exactMatchReceipt.status());
+            assertEquals(1800, exactMatchReceipt.pointsRedeemed());
+            assertEquals(0, new BigDecimal("18.00").compareTo(exactMatchReceipt.loyaltyDiscountAmount()));
+            assertEquals(0, new BigDecimal("0.00").compareTo(exactMatchReceipt.totalPaid()));
+            svc.cancelBooking(exactMatchReceipt.bookingReference(), "cleanup exact-match test", true);
         } finally {
             r1.unregister();
             r2.unregister();

@@ -13,7 +13,6 @@ import com.example.bookmyshow.module5.repository.UserAccountRepository;
 import com.example.bookmyshow.module5.service.LoyaltyService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -591,14 +590,11 @@ class Module5ApiIntegrationTest {
     }
 
     /**
-     * Known cross-module defect (see the Module 5 review notes): Module 4 caps the loyalty discount at the amount
-     * payable but still records, and lets Module 5 deduct, every requested point. With RM18 payable and 2000 points
-     * (RM20) requested, 2000 points are taken for an RM18 discount. The fix belongs in Module 4's checkout and needs
-     * the Module 4 owner's approval; enable this test once it lands. It accepts either valid fix: rejecting the
-     * over-sized redemption without deducting, or deducting only the points the applied discount is worth.
+     * Cross-module redemption cap guard: Module 4 rejects an over-sized redemption (e.g. 2000 points = RM20
+     * against an RM18 payable seat) with HTTP 400 LOYALTY_DISCOUNT_EXCEEDS_PAYABLE so Spring rolls back
+     * Module 5's joined redemption transaction and zero points are wasted.
      */
     @Test
-    @Disabled("Pending Module 4 fix: discount is capped at the payable amount but all requested points are deducted")
     void checkoutRedemption_deductsOnlyThePointsActuallyApplied() throws Exception {
         String email = uniqueEmail("cap");
         int userId = register(email);

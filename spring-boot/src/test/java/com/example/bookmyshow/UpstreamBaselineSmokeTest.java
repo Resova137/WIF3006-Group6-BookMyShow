@@ -14,6 +14,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.time.LocalTime;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 import static org.hamcrest.Matchers.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -148,5 +150,31 @@ class UpstreamBaselineSmokeTest {
         mockMvc.perform(get("/movie/totalCollection/1"))
                 .andExpect(status().isCreated())
                 .andExpect(content().string(notNullValue()));
+    }
+
+    @Test
+    void getOlderUserIgnoresNullAgeModule5Registrations() throws Exception {
+        // Register a Module 5 customer with optional age omitted (stored as NULL in shared users table)
+        Map<String, Object> registerPayload = Map.of(
+                "name", "Null Age Customer",
+                "email", "null-age-" + UUID.randomUUID() + "@um.edu.my",
+                "password", "SecurePass123"
+        );
+        mockMvc.perform(post("/api/v1/module5/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(registerPayload)))
+                .andExpect(status().isCreated());
+
+        // Regression check: GET /user/getOlderUser must ignore null-age rows instead of throwing NullPointerException
+        mockMvc.perform(get("/user/getOlderUser"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.statusCode").value("200"))
+                .andExpect(jsonPath("$.statusMessage").value("SUCCESS"))
+                .andExpect(jsonPath("$.age", greaterThan(0)));
+
+        // Native SQL age query must also remain unaffected by null-age rows
+        mockMvc.perform(get("/user/findUsersGreaterThanAAge").param("age", "1"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$", hasSize(greaterThanOrEqualTo(1))));
     }
 }
