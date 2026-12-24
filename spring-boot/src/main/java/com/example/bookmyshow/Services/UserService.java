@@ -32,7 +32,7 @@ public class UserService {
 
         for(User user: users)
         {
-            if(user.getAge()>maxAge){
+            if(user.getAge() != null && user.getAge() > maxAge){
                 maxAge = user.getAge();
                 userAns = user;
             }

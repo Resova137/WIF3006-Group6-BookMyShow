@@ -18,11 +18,15 @@ import org.osgi.framework.launch.Framework;
 import org.osgi.framework.launch.FrameworkFactory;
 import org.osgi.service.cm.ConfigurationAdmin;
 
+import javax.sql.DataSource;
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
@@ -700,6 +704,79 @@ class FelixContainerIT {
             assertEquals(bookingsBefore, svc.listBookings().size(), "Blocked mid-hold checkout must not persist a booking");
             m2BlockedSeats.remove("1:1D");
             svc.releaseSeatHold(midBlockHold.holdToken());
+
+            // 6e. Over-redemption parity in OSGi: discount exceeding payable is rejected (hold stays ACTIVE, zero booking/accrual),
+            //     sub-cent over-redemption reports exact discount without contradicting payable,
+            //     and exact-match discount (RM 18.00 on RM 18.00) succeeds with totalPaid = RM 0.00.
+            SeatHoldDto overRedeemHold = svc.createSeatHold(1, 3, List.of("1D"), 60L);
+            m5RedeemDiscount.set(new BigDecimal("20.00"));
+            int bookingsBeforeOver = svc.listBookings().size();
+            int accrueBeforeOver = m5AccrueCalls.get();
+            IllegalArgumentException overRedeemEx = assertThrows(IllegalArgumentException.class,
+                    () -> svc.checkout(overRedeemHold.holdToken(), "CARD", "VISA-4242", null, Map.of(), 2000));
+            assertTrue(overRedeemEx.getMessage().contains("LOYALTY_DISCOUNT_EXCEEDS_PAYABLE"));
+            assertEquals("ACTIVE", svc.getSeatHold(overRedeemHold.holdToken()).status());
+            assertEquals(bookingsBeforeOver, svc.listBookings().size());
+            assertEquals(accrueBeforeOver, m5AccrueCalls.get());
+
+            m5RedeemDiscount.set(new BigDecimal("18.004"));
+            IllegalArgumentException subCentEx = assertThrows(IllegalArgumentException.class,
+                    () -> svc.checkout(overRedeemHold.holdToken(), "CARD", "VISA-4242", null, Map.of(), 1801));
+            assertTrue(subCentEx.getMessage().contains("LOYALTY_DISCOUNT_EXCEEDS_PAYABLE"));
+            assertTrue(subCentEx.getMessage().contains("RM 18.004"),
+                    "Sub-cent over-redemption message must preserve exact RM 18.004: " + subCentEx.getMessage());
+            assertTrue(subCentEx.getMessage().contains("RM 18.00"));
+            assertEquals("ACTIVE", svc.getSeatHold(overRedeemHold.holdToken()).status());
+
+            m5ThrowOnAccrue.set(false);
+            m5RedeemDiscount.set(new BigDecimal("18.00"));
+            CheckoutReceipt exactMatchReceipt = svc.checkout(overRedeemHold.holdToken(), "CARD", "VISA-4242", null, Map.of(), 1800);
+            assertEquals("CONFIRMED", exactMatchReceipt.status());
+            assertEquals(1800, exactMatchReceipt.pointsRedeemed());
+            assertEquals(0, new BigDecimal("18.00").compareTo(exactMatchReceipt.loyaltyDiscountAmount()));
+            assertEquals(0, new BigDecimal("0.00").compareTo(exactMatchReceipt.totalPaid()));
+            svc.cancelBooking(exactMatchReceipt.bookingReference(), "cleanup exact-match test", true);
+
+            // 6f. 100%-discount promo (afterPromo == RM 0.00) with pointsToRedeem > 0 rejects BEFORE invoking OSGi M5,
+            //     and retrying with pointsToRedeem = 0 succeeds cleanly with totalPaid = RM 0.00.
+            DataSource osgiH2 = openOsgiH2DataSource();
+            try (Connection conn = osgiH2.getConnection();
+                 PreparedStatement ins = conn.prepareStatement(
+                         "INSERT INTO promo_codes (code, description, discount_type, discount_value, min_spend, " +
+                         "requires_combo, valid_from, valid_until, max_uses, used_count, active) " +
+                         "VALUES ('FREE100_OSGI', '100% OSGi test promo', 'PERCENTAGE', 100.00, 0.00, FALSE, ?, ?, 10, 0, TRUE)")) {
+                LocalDateTime now = LocalDateTime.now();
+                ins.setTimestamp(1, Timestamp.valueOf(now.minusDays(1)));
+                ins.setTimestamp(2, Timestamp.valueOf(now.plusDays(7)));
+                ins.executeUpdate();
+            }
+            try {
+                SeatHoldDto freeHold = svc.createSeatHold(1, 3, List.of("1E"), 60L);
+                m5RedeemDiscount.set(new BigDecimal("1.00"));
+                int redeemBeforeFree = m5RedeemCalls.get();
+                int accrueBeforeFree = m5AccrueCalls.get();
+                IllegalArgumentException freeWithPtsEx = assertThrows(IllegalArgumentException.class,
+                        () -> svc.checkout(freeHold.holdToken(), "CARD", "VISA-4242", "FREE100_OSGI", Map.of(), 100));
+                assertTrue(freeWithPtsEx.getMessage().contains("LOYALTY_DISCOUNT_EXCEEDS_PAYABLE"));
+                assertEquals(redeemBeforeFree, m5RedeemCalls.get(),
+                        "100% promo (afterPromo == 0) must reject BEFORE invoking M5.redeemPointsForDiscount");
+                assertEquals(accrueBeforeFree, m5AccrueCalls.get());
+                assertEquals("ACTIVE", svc.getSeatHold(freeHold.holdToken()).status());
+
+                CheckoutReceipt freeReceipt = svc.checkout(freeHold.holdToken(), "CARD", "VISA-4242", "FREE100_OSGI", Map.of(), 0);
+                assertEquals("CONFIRMED", freeReceipt.status());
+                assertEquals(0, freeReceipt.pointsRedeemed());
+                assertEquals(0, new BigDecimal("0.00").compareTo(freeReceipt.loyaltyDiscountAmount()));
+                assertEquals(0, new BigDecimal("0.00").compareTo(freeReceipt.totalPaid()));
+                assertEquals(redeemBeforeFree, m5RedeemCalls.get());
+                assertEquals(accrueBeforeFree + 1, m5AccrueCalls.get());
+                svc.cancelBooking(freeReceipt.bookingReference(), "cleanup 100% promo test", true);
+            } finally {
+                try (Connection conn = osgiH2.getConnection();
+                     PreparedStatement del = conn.prepareStatement("DELETE FROM promo_codes WHERE code = 'FREE100_OSGI'")) {
+                    del.executeUpdate();
+                }
+            }
         } finally {
             r1.unregister();
             r2.unregister();
@@ -862,6 +939,23 @@ class FelixContainerIT {
     private boolean module2ServiceRegistered() throws Exception {
         ServiceReference<?>[] refs = ctx.getAllServiceReferences(HallOperationsService.class.getName(), null);
         return refs != null && refs.length > 0;
+    }
+
+    private DataSource openOsgiH2DataSource() throws Exception {
+        Bundle h2Bundle = null;
+        for (Bundle b : ctx.getBundles()) {
+            if (b.getSymbolicName() != null && b.getSymbolicName().toLowerCase(Locale.ROOT).contains("h2")) {
+                h2Bundle = b;
+                break;
+            }
+        }
+        assertNotNull(h2Bundle, "Embedded H2 OSGi bundle must be installed");
+        Class<?> dsClass = h2Bundle.loadClass("org.h2.jdbcx.JdbcDataSource");
+        Object ds = dsClass.getDeclaredConstructor().newInstance();
+        dsClass.getMethod("setURL", String.class).invoke(ds, "jdbc:h2:mem:osgi_bms;DB_CLOSE_DELAY=-1");
+        dsClass.getMethod("setUser", String.class).invoke(ds, "sa");
+        dsClass.getMethod("setPassword", String.class).invoke(ds, "");
+        return (DataSource) ds;
     }
 
     private Bundle findBundle(String bsn) {
