@@ -9,10 +9,18 @@ import com.example.bookmyshow.module4.model.BookingOrder;
 import com.example.bookmyshow.module4.repository.BookingOrderRepository;
 import com.example.bookmyshow.module5.api.AuthLoyaltyService;
 import com.example.bookmyshow.module2.api.HallOperationsService;
+import com.example.bookmyshow.Repository.ShowRepository;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.font.PDType1Font;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -26,13 +34,17 @@ public class NotificationAnalyticsServiceImpl implements NotificationAnalyticsSe
     private final ObjectProvider<BookingOrderRepository> bookingOrderRepositoryProvider;
     private final ObjectProvider<AuthLoyaltyService> authLoyaltyServiceProvider;
     private final ObjectProvider<HallOperationsService> hallOperationsServiceProvider;
+    private final ShowRepository showRepository;
 
     public NotificationAnalyticsServiceImpl(
+            ShowRepository showRepository,
             NotificationLogRepository notificationLogRepository,
             WaitlistEntryRepository waitlistEntryRepository,
             ObjectProvider<BookingOrderRepository> bookingOrderRepositoryProvider,
             ObjectProvider<AuthLoyaltyService> authLoyaltyServiceProvider,
             ObjectProvider<HallOperationsService> hallOperationsServiceProvider) {
+
+        this.showRepository = showRepository;
         this.notificationLogRepository = notificationLogRepository;
         this.waitlistEntryRepository = waitlistEntryRepository;
         this.bookingOrderRepositoryProvider = bookingOrderRepositoryProvider;
@@ -43,14 +55,43 @@ public class NotificationAnalyticsServiceImpl implements NotificationAnalyticsSe
     // M3.1: Pluggable simulated notification dispatcher
     @Override
     @Transactional
-    public Map<String, Object> dispatchSimulatedNotification(int userId, String channel, String eventType, String message) {
-        String normalizedChannel = (channel == null || channel.isBlank()) ? "IN_APP" : channel.toUpperCase(Locale.ROOT);
-        String normalizedEvent = (eventType == null || eventType.isBlank()) ? "GENERAL" : eventType.toUpperCase(Locale.ROOT);
-        String safeMessage = (message == null) ? "" : message;
+    public Map<String, Object> dispatchSimulatedNotification(
+            int userId, String channel, String eventType, String message) {
+
+        String normalizedChannel = (channel == null || channel.isBlank())
+                ? "IN_APP"
+                : channel.trim().toUpperCase(Locale.ROOT);
+
+        String normalizedEvent = (eventType == null || eventType.isBlank())
+                ? "GENERAL"
+                : eventType.trim().toUpperCase(Locale.ROOT);
+
+        String prefix = "[SIMULATED / SANDBOX] ";
+        String safeMessage = message == null ? "" : message;
+
+        // NotificationLog.message has a maximum length of 1000.
+        int maxMessageLength = 1000 - prefix.length();
+
+        if (safeMessage.length() > maxMessageLength) {
+            safeMessage = safeMessage.substring(0, maxMessageLength);
+
+            // Avoid cutting a Unicode surrogate pair in half.
+            if (!safeMessage.isEmpty()
+                    && Character.isHighSurrogate(
+                            safeMessage.charAt(safeMessage.length() - 1))) {
+                safeMessage = safeMessage.substring(0, safeMessage.length() - 1);
+            }
+        }
+
+        String finalMessage = prefix + safeMessage;
 
         NotificationLog saved = notificationLogRepository.save(
-                new NotificationLog(userId, normalizedChannel, normalizedEvent, "[SIMULATED / SANDBOX] " + safeMessage, "SIMULATED_SENT")
-        );
+                new NotificationLog(
+                        userId,
+                        normalizedChannel,
+                        normalizedEvent,
+                        finalMessage,
+                        "SIMULATED_SENT"));
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("notificationId", saved.getId());
@@ -60,6 +101,7 @@ public class NotificationAnalyticsServiceImpl implements NotificationAnalyticsSe
         result.put("status", saved.getStatus());
         result.put("message", saved.getMessage());
         result.put("createdAt", saved.getCreatedAt().toString());
+
         return result;
     }
 
@@ -67,8 +109,33 @@ public class NotificationAnalyticsServiceImpl implements NotificationAnalyticsSe
     @Override
     @Transactional
     public Map<String, Object> joinWaitlist(int userId, int showId) {
-        Optional<WaitlistEntry> existing = waitlistEntryRepository.findByUserIdAndShowIdAndStatus(userId, showId, "WAITING");
-        WaitlistEntry entry = existing.orElseGet(() -> waitlistEntryRepository.save(new WaitlistEntry(userId, showId)));
+
+        // Lock the show row to serialize concurrent waitlist requests.
+        com.example.bookmyshow.Models.Show show = showRepository
+                .findByIdForUpdate(showId)
+                .orElseThrow(() -> new IllegalArgumentException("Show not found: " + showId));
+
+        List<com.example.bookmyshow.Models.ShowSeat> seats = show.getShowSeatList();
+
+        if (seats == null || seats.isEmpty()) {
+            throw new IllegalStateException(
+                    "Cannot join waitlist: show has no configured seats.");
+        }
+
+        boolean hasAvailableSeats = seats.stream()
+                .anyMatch(com.example.bookmyshow.Models.ShowSeat::isAvailable);
+
+        if (hasAvailableSeats) {
+            throw new IllegalStateException(
+                    "Cannot join waitlist: seats are still available.");
+        }
+
+        // Check for an existing WAITING entry after acquiring the lock.
+        Optional<WaitlistEntry> existing = waitlistEntryRepository.findByUserIdAndShowIdAndStatus(
+                userId, showId, "WAITING");
+
+        WaitlistEntry entry = existing.orElseGet(() -> waitlistEntryRepository.save(
+                new WaitlistEntry(userId, showId)));
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("waitlistId", entry.getId());
@@ -77,19 +144,22 @@ public class NotificationAnalyticsServiceImpl implements NotificationAnalyticsSe
         result.put("status", entry.getStatus());
         result.put("alreadyEnrolled", existing.isPresent());
         result.put("joinedAt", entry.getJoinedAt().toString());
+
         return result;
     }
 
-    // M3.2: Automatic seat-release alert (called by Module 4 after cancellation commits)
+    // M3.2: Automatic seat-release alert (called by Module 4 after cancellation
+    // commits)
     @Override
     @Transactional
-    public List <Map<String, Object>> notifyWaitlistOnSeatRelease(int showId, int releasedSeatCount) {
+    public List<Map<String, Object>> notifyWaitlistOnSeatRelease(int showId, int releasedSeatCount) {
         if (releasedSeatCount <= 0) {
             return Collections.emptyList();
         }
-        List<WaitlistEntry> waiting = waitlistEntryRepository.findByShowIdAndStatusOrderByJoinedAtAsc(showId, "WAITING");
+        List<WaitlistEntry> waiting = waitlistEntryRepository.findByShowIdAndStatusOrderByJoinedAtAsc(showId,
+                "WAITING");
         int limit = Math.min(releasedSeatCount, waiting.size());
-        List <Map<String, Object>> alerts = new ArrayList<>();
+        List<Map<String, Object>> alerts = new ArrayList<>();
 
         for (int i = 0; i < limit; i++) {
             WaitlistEntry entry = waiting.get(i);
@@ -116,8 +186,7 @@ public class NotificationAnalyticsServiceImpl implements NotificationAnalyticsSe
 
         Map<String, Object> response = new LinkedHashMap<>();
 
-        BookingOrderRepository bookingRepo =
-                bookingOrderRepositoryProvider.getIfAvailable();
+        BookingOrderRepository bookingRepo = bookingOrderRepositoryProvider.getIfAvailable();
 
         response.put("fromDate", fromDate != null ? fromDate.toString() : "ALL");
         response.put("toDate", toDate != null ? toDate.toString() : "ALL");
@@ -135,8 +204,19 @@ public class NotificationAnalyticsServiceImpl implements NotificationAnalyticsSe
             return response;
         }
 
-        List<BookingOrder> allBookings =
-                bookingRepo.findAllByOrderByCreatedAtDesc();
+        List<BookingOrder> allBookings = bookingRepo.findAllByOrderByCreatedAtDesc();
+
+        /*
+         * Resolve show relationships only when movie or theater
+         * filtering is requested.
+         */
+        Map<Integer, com.example.bookmyshow.Models.Show> showsById = new HashMap<>();
+
+        if (movieId != null || theaterId != null) {
+            for (com.example.bookmyshow.Models.Show show : showRepository.findAll()) {
+                showsById.put(show.getId(), show);
+            }
+        }
 
         double totalRevenue = 0.0;
         long confirmedCount = 0;
@@ -145,13 +225,14 @@ public class NotificationAnalyticsServiceImpl implements NotificationAnalyticsSe
         Map<String, Double> revenueByMovie = new LinkedHashMap<>();
         Map<String, Double> revenueByTheater = new LinkedHashMap<>();
 
-        // Collect unique shows within the selected booking date range
+        // Unique shows from matching confirmed bookings only.
         Set<Integer> showIds = new LinkedHashSet<>();
 
         for (BookingOrder b : allBookings) {
 
-            // Exclude records without a creation date when date filtering is applied
-            if ((fromDate != null || toDate != null) && b.getCreatedAt() == null) {
+            // Apply booking creation-date filter.
+            if ((fromDate != null || toDate != null)
+                    && b.getCreatedAt() == null) {
                 continue;
             }
 
@@ -167,8 +248,31 @@ public class NotificationAnalyticsServiceImpl implements NotificationAnalyticsSe
                 }
             }
 
-            if (b.getShowId() != null && b.getShowId() > 0) {
-                showIds.add(b.getShowId());
+            // Apply movie and theater filters using Show relationships.
+            if (movieId != null || theaterId != null) {
+
+                if (b.getShowId() == null) {
+                    continue;
+                }
+
+                com.example.bookmyshow.Models.Show show = showsById.get(b.getShowId());
+
+                // Exclude bookings whose show cannot be resolved.
+                if (show == null) {
+                    continue;
+                }
+
+                if (movieId != null
+                        && (show.getMovie() == null
+                                || show.getMovie().getId() != movieId)) {
+                    continue;
+                }
+
+                if (theaterId != null
+                        && (show.getTheater() == null
+                                || show.getTheater().getId() != theaterId)) {
+                    continue;
+                }
             }
 
             String status = b.getStatus() == null
@@ -185,28 +289,34 @@ public class NotificationAnalyticsServiceImpl implements NotificationAnalyticsSe
                 confirmedCount++;
                 totalRevenue += paid;
 
+                // Only confirmed bookings contribute their show
+                // to the occupancy calculation.
+                if (b.getShowId() != null && b.getShowId() > 0) {
+                    showIds.add(b.getShowId());
+                }
+
                 String movie = b.getMovieName() == null
-                        ? "Unknown" : b.getMovieName();
+                        ? "Unknown"
+                        : b.getMovieName();
 
                 String theater = b.getTheaterName() == null
-                        ? "Unknown" : b.getTheaterName();
+                        ? "Unknown"
+                        : b.getTheaterName();
 
                 revenueByMovie.merge(movie, paid, Double::sum);
                 revenueByTheater.merge(theater, paid, Double::sum);
             }
         }
 
-        // Calculate average occupancy using the existing M2 API
-        HallOperationsService hallService =
-                hallOperationsServiceProvider.getIfAvailable();
+        // Calculate average occupancy using the existing M2 API.
+        HallOperationsService hallService = hallOperationsServiceProvider.getIfAvailable();
 
         List<Double> occupancyRates = new ArrayList<>();
 
         if (hallService != null) {
             for (Integer showId : showIds) {
                 try {
-                    double occupancy =
-                            hallService.calculateHallOccupancyRate(showId);
+                    double occupancy = hallService.calculateHallOccupancyRate(showId);
 
                     if (Double.isFinite(occupancy)
                             && occupancy >= 0.0
@@ -214,7 +324,7 @@ public class NotificationAnalyticsServiceImpl implements NotificationAnalyticsSe
                         occupancyRates.add(occupancy);
                     }
                 } catch (Exception e) {
-                    // Skip shows whose occupancy cannot be retrieved
+                    // Skip shows whose occupancy cannot be retrieved.
                 }
             }
         }
@@ -229,8 +339,7 @@ public class NotificationAnalyticsServiceImpl implements NotificationAnalyticsSe
                 : null;
 
         if (averageOccupancy != null) {
-            averageOccupancy =
-                    Math.round(averageOccupancy * 100.0) / 100.0;
+            averageOccupancy = Math.round(averageOccupancy * 100.0) / 100.0;
         }
 
         response.put("status", "OK");
@@ -248,8 +357,8 @@ public class NotificationAnalyticsServiceImpl implements NotificationAnalyticsSe
         response.put("occupancyShowCount", occupancyRates.size());
 
         response.put("occupancyNote",
-                "Average occupancy of unique shows with booking records. "
-                + "Shows without booking records are not included.");
+                "Average occupancy of unique shows with confirmed bookings. "
+                        + "Cancelled-only shows are excluded.");
 
         response.put("note",
                 "Computed from BookingOrderRepository (excludes Ticket table).");
@@ -281,8 +390,10 @@ public class NotificationAnalyticsServiceImpl implements NotificationAnalyticsSe
         for (BookingOrder b : allBookings) {
             if (b.getCreatedAt() != null) {
                 LocalDate bookingDate = b.getCreatedAt().toLocalDate();
-                if (fromDate != null && bookingDate.isBefore(fromDate)) continue;
-                if (toDate != null && bookingDate.isAfter(toDate)) continue;
+                if (fromDate != null && bookingDate.isBefore(fromDate))
+                    continue;
+                if (toDate != null && bookingDate.isAfter(toDate))
+                    continue;
             }
 
             total++;
@@ -322,7 +433,8 @@ public class NotificationAnalyticsServiceImpl implements NotificationAnalyticsSe
         Map<String, Object> trends = getDemandAndCancellationTrends(fromDate, toDate);
 
         if ("PDF".equals(fmt)) {
-            String summary = "BookMyShow M3 Box-Office Report (" + analytics.get("fromDate") + " to " + analytics.get("toDate") + ")"
+            String summary = "BookMyShow M3 Box-Office Report (" + analytics.get("fromDate") + " to "
+                    + analytics.get("toDate") + ")"
                     + " | Confirmed: " + analytics.getOrDefault("confirmedBookings", 0)
                     + " | Cancelled: " + analytics.getOrDefault("cancelledBookings", 0)
                     + " | Revenue: RM " + analytics.getOrDefault("totalRevenue", 0.0)
@@ -344,16 +456,108 @@ public class NotificationAnalyticsServiceImpl implements NotificationAnalyticsSe
     }
 
     private byte[] buildSimplePdf(String text) {
-        String escaped = text.replace("(", "\\(").replace(")", "\\)");
-        String stream = "BT /F1 11 Tf 50 750 Td (" + escaped + ") Tj ET";
-        String pdf = "%PDF-1.4\n"
-                + "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n"
-                + "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n"
-                + "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj\n"
-                + "4 0 obj << /Length " + stream.length() + " >> stream\n" + stream + "\nendstream endobj\n"
-                + "5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n"
-                + "trailer << /Root 1 0 R >>\n%%EOF";
-        return pdf.getBytes(StandardCharsets.US_ASCII);
+        try (PDDocument document = new PDDocument();
+                ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+
+            final float margin = 50;
+            final float fontSize = 11;
+            final float leading = 16;
+
+            PDType1Font font = PDType1Font.HELVETICA;
+            PDRectangle pageSize = PDRectangle.LETTER;
+
+            // Keep the report text compatible with the standard PDF font.
+            String safeText = text.replaceAll("[^\\x20-\\x7E]", "?");
+
+            float maxWidth = pageSize.getWidth() - (2 * margin);
+
+            List<String> lines = wrapPdfText(
+                    safeText, font, fontSize, maxWidth);
+
+            PDPage page = new PDPage(pageSize);
+            document.addPage(page);
+
+            PDPageContentStream contentStream = new PDPageContentStream(document, page);
+
+            float y = pageSize.getHeight() - margin;
+
+            contentStream.beginText();
+            contentStream.setFont(PDType1Font.HELVETICA_BOLD, 14);
+            contentStream.newLineAtOffset(margin, y);
+            contentStream.showText("BookMyShow M3 Box-Office Report");
+            contentStream.endText();
+
+            y -= 30;
+
+            contentStream.beginText();
+            contentStream.setFont(font, fontSize);
+            contentStream.newLineAtOffset(margin, y);
+
+            for (String line : lines) {
+                if (y < margin) {
+                    contentStream.endText();
+                    contentStream.close();
+
+                    page = new PDPage(pageSize);
+                    document.addPage(page);
+
+                    contentStream = new PDPageContentStream(document, page);
+                    y = pageSize.getHeight() - margin;
+
+                    contentStream.beginText();
+                    contentStream.setFont(font, fontSize);
+                    contentStream.newLineAtOffset(margin, y);
+                }
+
+                contentStream.showText(line);
+                contentStream.newLineAtOffset(0, -leading);
+                y -= leading;
+            }
+
+            contentStream.endText();
+            contentStream.close();
+
+            // PDFBox generates the correct PDF structure, xref and startxref.
+            document.save(outputStream);
+
+            return outputStream.toByteArray();
+
+        } catch (IOException e) {
+            throw new IllegalStateException(
+                    "Failed to generate box-office PDF report.", e);
+        }
+    }
+
+    private List<String> wrapPdfText(
+            String text,
+            PDType1Font font,
+            float fontSize,
+            float maxWidth) throws IOException {
+
+        List<String> lines = new ArrayList<>();
+        StringBuilder currentLine = new StringBuilder();
+
+        for (String word : text.split("\\s+")) {
+            String candidate = currentLine.length() == 0
+                    ? word
+                    : currentLine + " " + word;
+
+            float width = font.getStringWidth(candidate)
+                    / 1000f * fontSize;
+
+            if (width > maxWidth && currentLine.length() > 0) {
+                lines.add(currentLine.toString());
+                currentLine = new StringBuilder(word);
+            } else {
+                currentLine = new StringBuilder(candidate);
+            }
+        }
+
+        if (currentLine.length() > 0) {
+            lines.add(currentLine.toString());
+        }
+
+        return lines;
     }
 
     public boolean checkStaffRoleOptional(int userId, String role) {

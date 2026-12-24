@@ -22,12 +22,44 @@ public class NotificationAnalyticsController {
     }
 
     @PostMapping("/notifications/dispatch")
-    public ResponseEntity<Map<String, Object>> dispatch(@RequestBody Map<String, Object> body) {
-        int userId = ((Number) body.getOrDefault("userId", 1)).intValue();
-        String channel = String.valueOf(body.getOrDefault("channel", "IN_APP"));
-        String eventType = String.valueOf(body.getOrDefault("eventType", "GENERAL"));
-        String message = String.valueOf(body.getOrDefault("message", ""));
-        return ResponseEntity.ok(service.dispatchSimulatedNotification(userId, channel, eventType, message));
+    public ResponseEntity<Map<String, Object>> dispatch(
+            @RequestBody Map<String, Object> body) {
+
+        Object rawUserId = body.get("userId");
+        int userId = 1;
+
+        if (rawUserId != null) {
+            if (!(rawUserId instanceof Number)) {
+                throw new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.BAD_REQUEST,
+                        "userId must be a valid number.");
+            }
+
+            Number number = (Number) rawUserId;
+            userId = number.intValue();
+
+            if (userId <= 0 || number.doubleValue() != userId) {
+                throw new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.BAD_REQUEST,
+                        "userId must be a positive integer.");
+            }
+        }
+
+        String channel = body.get("channel") == null
+                ? "IN_APP"
+                : String.valueOf(body.get("channel"));
+
+        String eventType = body.get("eventType") == null
+                ? "GENERAL"
+                : String.valueOf(body.get("eventType"));
+
+        String message = body.get("message") == null
+                ? ""
+                : String.valueOf(body.get("message"));
+
+        return ResponseEntity.ok(
+                service.dispatchSimulatedNotification(
+                        userId, channel, eventType, message));
     }
 
     @PostMapping("/waitlist/join")
@@ -36,7 +68,8 @@ public class NotificationAnalyticsController {
     }
 
     @PostMapping("/waitlist/notify-release")
-    public ResponseEntity<List<Map<String, Object>>> notifyRelease(@RequestParam int showId, @RequestParam int releasedSeatCount) {
+    public ResponseEntity<List<Map<String, Object>>> notifyRelease(@RequestParam int showId,
+            @RequestParam int releasedSeatCount) {
         return ResponseEntity.ok(service.notifyWaitlistOnSeatRelease(showId, releasedSeatCount));
     }
 
@@ -61,11 +94,30 @@ public class NotificationAnalyticsController {
             @RequestParam(defaultValue = "csv") String format,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
-        byte[] data = service.exportBoxOfficeReport(format, fromDate, toDate);
-        boolean isPdf = "pdf".equalsIgnoreCase(format);
+
+        String normalizedFormat = format == null
+                ? ""
+                : format.trim().toLowerCase(java.util.Locale.ROOT);
+
+        if (!normalizedFormat.equals("csv") && !normalizedFormat.equals("pdf")) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "Unsupported export format. Please use csv or pdf.");
+        }
+
+        byte[] data = service.exportBoxOfficeReport(
+                normalizedFormat, fromDate, toDate);
+
+        boolean isPdf = normalizedFormat.equals("pdf");
+
         return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=box-office-report." + (isPdf ? "pdf" : "csv"))
-                .contentType(isPdf ? MediaType.APPLICATION_PDF : MediaType.parseMediaType("text/csv"))
+                .header(
+                        HttpHeaders.CONTENT_DISPOSITION,
+                        "attachment; filename=box-office-report."
+                                + normalizedFormat)
+                .contentType(isPdf
+                        ? MediaType.APPLICATION_PDF
+                        : MediaType.parseMediaType("text/csv"))
                 .body(data);
     }
 }
