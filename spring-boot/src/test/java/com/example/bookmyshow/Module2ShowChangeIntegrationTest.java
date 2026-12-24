@@ -20,6 +20,8 @@ import com.example.bookmyshow.module4.dto.SeatHoldRequest;
 import com.example.bookmyshow.module4.enums.BookingStatus;
 import com.example.bookmyshow.module4.enums.PaymentMethod;
 import com.example.bookmyshow.module4.service.BookingLifecycleService;
+import com.example.bookmyshow.module5.enums.Role;
+import com.example.bookmyshow.module5.service.AuthService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -81,9 +83,13 @@ class Module2ShowChangeIntegrationTest {
     @Autowired
     private Clock clock;
 
+    @Autowired
+    private AuthService authService;
+
     private Theater hall;
     private Movie movie;
     private int showId;
+    private int staffUserId;
     private LocalDateTime showStart;
     private String bookingA;
     private String bookingB;
@@ -113,6 +119,11 @@ class Module2ShowChangeIntegrationTest {
                 .showList(new ArrayList<>())
                 .build());
 
+        // Module 5 checks the staff role on Module 2 changes, so use a real CINEMA_STAFF account (rolled back).
+        staffUserId = authService.createAccount("M2 Show Change Staff",
+                "m2-change-staff-" + UUID.randomUUID() + "@module2.test", "StaffPass123",
+                30, null, Role.CINEMA_STAFF).getUserId();
+
         showStart = LocalDate.now(clock).plusDays(30).atTime(14, 0);
         showId = schedule(showStart);
 
@@ -136,7 +147,7 @@ class Module2ShowChangeIntegrationTest {
     @Test
     void tcM204b_cancelShowRefundsEveryBookingInFullAndFreesTheHall() throws Exception {
         ShowChangeResponse result = hallOperationsService.cancelShow(showId,
-                ShowCancelRequest.builder().reason("Projector failure").build());
+                ShowCancelRequest.builder().requestedByUserId(staffUserId).reason("Projector failure").build());
 
         assertThat(result.getChangeType()).isEqualTo("CANCELLED");
         assertThat(result.getAffectedBookings()).containsExactlyInAnyOrder(bookingA, bookingB);
@@ -157,7 +168,7 @@ class Module2ShowChangeIntegrationTest {
                         .param("seatNo", "2B"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errorCode").value("SHOW_CANCELLED"));
-        postJson("/shows/" + showId + "/cancel", ShowCancelRequest.builder().reason("Again").build(),
+        postJson("/shows/" + showId + "/cancel", ShowCancelRequest.builder().requestedByUserId(staffUserId).reason("Again").build(),
                 409, "SHOW_ALREADY_CANCELLED");
 
         mockMvc.perform(get("/api/v1/module2/shows/" + showId + "/seat-map"))
@@ -171,7 +182,7 @@ class Module2ShowChangeIntegrationTest {
     void tcM204c_rescheduleMovesShowAndKeepsBookings() throws Exception {
         LocalDateTime newStart = showStart.plusDays(1).withHour(15);
         ShowChangeResponse result = hallOperationsService.rescheduleShow(showId,
-                ShowRescheduleRequest.builder().newStartTime(newStart).reason("Hall maintenance").build());
+                ShowRescheduleRequest.builder().requestedByUserId(staffUserId).newStartTime(newStart).reason("Hall maintenance").build());
 
         assertThat(result.getChangeType()).isEqualTo("RESCHEDULED");
         assertThat(result.getNewStartTime()).isEqualTo(newStart);
@@ -190,12 +201,12 @@ class Module2ShowChangeIntegrationTest {
     void tcM204d_rescheduleIgnoresItsOwnSlotButNotOtherShows() throws Exception {
         // Moving 30 minutes later overlaps only its own old slot, so it is allowed
         postJson("/shows/" + showId + "/reschedule",
-                ShowRescheduleRequest.builder().newStartTime(showStart.plusMinutes(30)).build(), 200, null);
+                ShowRescheduleRequest.builder().requestedByUserId(staffUserId).newStartTime(showStart.plusMinutes(30)).build(), 200, null);
 
         // Moving onto another show is refused
         int otherShow = schedule(showStart.plusDays(2));
         postJson("/shows/" + showId + "/reschedule",
-                ShowRescheduleRequest.builder().newStartTime(showStart.plusDays(2).plusMinutes(30)).build(),
+                ShowRescheduleRequest.builder().requestedByUserId(staffUserId).newStartTime(showStart.plusDays(2).plusMinutes(30)).build(),
                 409, "SCHEDULING_CONFLICT");
         assertThat(otherShow).isPositive();
     }
@@ -203,17 +214,17 @@ class Module2ShowChangeIntegrationTest {
     @Test
     void tcM204e_rejectsInvalidChanges() throws Exception {
         postJson("/shows/" + showId + "/reschedule",
-                ShowRescheduleRequest.builder().newStartTime(showStart).build(), 400, "SAME_TIME");
+                ShowRescheduleRequest.builder().requestedByUserId(staffUserId).newStartTime(showStart).build(), 400, "SAME_TIME");
         postJson("/shows/" + showId + "/reschedule",
-                ShowRescheduleRequest.builder().newStartTime(LocalDateTime.now(clock).minusDays(1).withHour(14)).build(),
+                ShowRescheduleRequest.builder().requestedByUserId(staffUserId).newStartTime(LocalDateTime.now(clock).minusDays(1).withHour(14)).build(),
                 400, "START_IN_PAST");
-        postJson("/shows/" + showId + "/cancel", ShowCancelRequest.builder().reason(" ").build(), 400, "INVALID_REQUEST");
-        postJson("/shows/999999/cancel", ShowCancelRequest.builder().reason("x").build(), 404, "SHOW_NOT_FOUND");
+        postJson("/shows/" + showId + "/cancel", ShowCancelRequest.builder().requestedByUserId(staffUserId).reason(" ").build(), 400, "INVALID_REQUEST");
+        postJson("/shows/999999/cancel", ShowCancelRequest.builder().requestedByUserId(staffUserId).reason("x").build(), 404, "SHOW_NOT_FOUND");
 
         // A cancelled show cannot be moved
-        hallOperationsService.cancelShow(showId, ShowCancelRequest.builder().reason("Projector failure").build());
+        hallOperationsService.cancelShow(showId, ShowCancelRequest.builder().requestedByUserId(staffUserId).reason("Projector failure").build());
         postJson("/shows/" + showId + "/reschedule",
-                ShowRescheduleRequest.builder().newStartTime(showStart.plusDays(1)).build(), 409, "SHOW_ALREADY_CANCELLED");
+                ShowRescheduleRequest.builder().requestedByUserId(staffUserId).newStartTime(showStart.plusDays(1)).build(), 409, "SHOW_ALREADY_CANCELLED");
     }
 
     // ----- helpers -----
@@ -250,6 +261,7 @@ class Module2ShowChangeIntegrationTest {
                 .startTime(start)
                 .classicPrice(18)
                 .premiumPrice(28)
+                .requestedByUserId(staffUserId)
                 .build()).getShowId();
     }
 

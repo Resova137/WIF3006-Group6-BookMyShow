@@ -22,6 +22,8 @@ import com.example.bookmyshow.module4.enums.PaymentMethod;
 import com.example.bookmyshow.module4.repository.BookingOrderRepository;
 import com.example.bookmyshow.module4.repository.ShowSeatRepository;
 import com.example.bookmyshow.module4.service.BookingLifecycleService;
+import com.example.bookmyshow.module5.enums.Role;
+import com.example.bookmyshow.module5.service.AuthService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -90,8 +92,12 @@ class Module4Module2LiveIntegrationTest {
     @Autowired
     private Clock clock;
 
+    @Autowired
+    private AuthService authService;
+
     private Theater hall;
     private Movie movie;
+    private int staffUserId;
 
     @BeforeEach
     void setUpHallAndMovie() {
@@ -115,6 +121,11 @@ class Module4Module2LiveIntegrationTest {
                 .language(Language.ENGLISH)
                 .showList(new ArrayList<>())
                 .build());
+
+        // Module 5 checks the staff role on Module 2 changes, so use a real CINEMA_STAFF account.
+        staffUserId = authService.createAccount("M4-M2 Live Staff",
+                "m4m2-live-staff-" + UUID.randomUUID() + "@module4.test", "StaffPass123",
+                30, null, Role.CINEMA_STAFF).getUserId();
     }
 
     @Test
@@ -134,7 +145,8 @@ class Module4Module2LiveIntegrationTest {
         mockMvc.perform(post("/api/v1/module2/shows/" + showId + "/cancel")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
-                                ShowCancelRequest.builder().reason("HVAC outage in hall").build())))
+                                ShowCancelRequest.builder().reason("HVAC outage in hall")
+                                        .requestedByUserId(staffUserId).build())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.changeType").value("CANCELLED"));
 
@@ -177,6 +189,7 @@ class Module4Module2LiveIntegrationTest {
         mockMvc.perform(post("/api/v1/module2/shows/" + showA + "/reschedule")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(ShowRescheduleRequest.builder()
+                                .requestedByUserId(staffUserId)
                                 .newStartTime(midTierSlot)
                                 .reason("Moved earlier to afternoon/morning slot")
                                 .build())))
@@ -211,6 +224,7 @@ class Module4Module2LiveIntegrationTest {
         mockMvc.perform(post("/api/v1/module2/shows/" + showB + "/reschedule")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(ShowRescheduleRequest.builder()
+                                .requestedByUserId(staffUserId)
                                 .newStartTime(highTierSlotB)
                                 .reason("Postponed for maintenance")
                                 .build())))
@@ -233,6 +247,7 @@ class Module4Module2LiveIntegrationTest {
         mockMvc.perform(post("/api/v1/module2/shows/" + showB + "/reschedule")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(ShowRescheduleRequest.builder()
+                                .requestedByUserId(staffUserId)
                                 .newStartTime(laterSlotB)
                                 .reason("Second schedule adjustment")
                                 .build())))
@@ -249,6 +264,7 @@ class Module4Module2LiveIntegrationTest {
                 .startTime(startTime)
                 .classicPrice(18)
                 .premiumPrice(28)
+                .requestedByUserId(staffUserId)
                 .build()).getShowId();
     }
 

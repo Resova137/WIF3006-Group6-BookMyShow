@@ -14,6 +14,8 @@ import com.example.bookmyshow.module2.dto.ScheduleShowRequest;
 import com.example.bookmyshow.module2.dto.ScheduledShowResponse;
 import com.example.bookmyshow.module2.repository.HallShowRepository;
 import com.example.bookmyshow.module2.service.HallOperationsServiceImpl;
+import com.example.bookmyshow.module5.enums.Role;
+import com.example.bookmyshow.module5.service.AuthService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -71,10 +73,14 @@ class Module2SchedulingIntegrationTest {
     @Autowired
     private Clock clock;
 
+    @Autowired
+    private AuthService authService;
+
     private Theater hall;
     private Movie movie;
     private LocalDateTime existingStart;
     private int existingShowId;
+    private int staffUserId;
 
     @BeforeEach
     void setUp() {
@@ -89,6 +95,11 @@ class Module2SchedulingIntegrationTest {
                 .language(Language.ENGLISH)
                 .showList(new ArrayList<>())
                 .build());
+
+        // Module 5 checks the staff role on Module 2 changes, so use a real CINEMA_STAFF account (rolled back).
+        staffUserId = authService.createAccount("M2 Scheduling Staff",
+                "m2-scheduling-staff-" + UUID.randomUUID() + "@module2.test", "StaffPass123",
+                30, null, Role.CINEMA_STAFF).getUserId();
 
         existingStart = LocalDate.now(clock).plusDays(30).atTime(14, 0);
         ScheduledShowResponse existing = hallOperationsService.scheduleShow(request(existingStart));
@@ -217,6 +228,7 @@ class Module2SchedulingIntegrationTest {
                 .startTime(start)
                 .classicPrice(18)
                 .premiumPrice(28)
+                .requestedByUserId(staffUserId)
                 .build();
     }
 
