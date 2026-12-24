@@ -194,7 +194,7 @@ class FelixContainerIT {
 
     @Test
     void module4FullLifecycleConcurrencyAndUat03PassInsideOsgi() throws Exception {
-        stopModule2Bundle(); // Module 2 change (Elysia): this test checks Module 4 on its own / with its own M2 stub
+        withModule2Stopped(() -> {
         BookingLifecycleService svc = awaitService(BookingLifecycleService.class, 5000);
         assertNotNull(svc, "BookingLifecycleService must be registered in OSGi Service Registry");
 
@@ -370,6 +370,7 @@ class FelixContainerIT {
         CancelReceipt c3 = svc.cancelBooking(b3.bookingReference(), "0% tier");
         assertEquals(0, c3.refundPercent());
         assertEquals(0, new BigDecimal("0.00").compareTo(c3.refundAmount()));
+        });
     }
 
     @Test
@@ -428,7 +429,7 @@ class FelixContainerIT {
 
     @Test
     void standaloneFallbackAndCinemaInitiatedFullRefundWorkWithoutPeerBundles() throws Exception {
-        stopModule2Bundle(); // Module 2 change (Elysia): this test checks Module 4 on its own / with its own M2 stub
+        withModule2Stopped(() -> {
         BookingLifecycleService svc = awaitService(BookingLifecycleService.class, 5000);
         assertNotNull(svc, "BookingLifecycleService must be active even when M1/M2/M3/M5 are absent");
 
@@ -479,11 +480,12 @@ class FelixContainerIT {
         ShowInfo show3 = svc.listShows().stream().filter(s -> s.showId() == 3).findFirst().orElseThrow();
         SeatInfo seat1B = show3.seats().stream().filter(s -> s.seatNo().equals("1B")).findFirst().orElseThrow();
         assertTrue(seat1B.available() && !seat1B.foodAttached());
+        });
     }
 
     @Test
     void dynamicCrossModuleServiceBindingHandlesAgeBlockedSeatsPricingLoyaltyAndPostCommitFailures() throws Exception {
-        stopModule2Bundle(); // Module 2 change (Elysia): this test checks Module 4 on its own / with its own M2 stub
+        withModule2Stopped(() -> {
         BookingLifecycleService svc = awaitService(BookingLifecycleService.class, 5000);
         assertNotNull(svc);
 
@@ -792,6 +794,7 @@ class FelixContainerIT {
                 () -> svc.checkout(fallbackHold.holdToken(), "CARD", "VISA-4242", null, Map.of(), 100));
         assertTrue(afterUnbind.getMessage().contains("LOYALTY_SERVICE_UNAVAILABLE"));
         svc.releaseSeatHold(fallbackHold.holdToken());
+        });
     }
 
     // =====================================================================
@@ -813,6 +816,45 @@ class FelixContainerIT {
             assertNotNull(provides);
             assertTrue(provides.contains("com.group6.bms.api.module2.HallOperationsService"),
                     "Must provide HallOperationsService capability");
+
+            // Verify every DS <reference> in both Module 2 components declares OPTIONAL (0..1) + DYNAMIC + GREEDY
+            JarEntry svcDs = jf.getJarEntry("OSGI-INF/com.group6.bms.module2.internal.HallOperationsServiceImpl.xml");
+            assertNotNull(svcDs, "DS component XML must exist for HallOperationsServiceImpl");
+            String svcXml = new String(jf.getInputStream(svcDs).readAllBytes(), StandardCharsets.UTF_8);
+            List<String> svcRefLines = Arrays.stream(svcXml.split("\\R"))
+                    .filter(line -> line.contains("<reference"))
+                    .toList();
+            assertEquals(3, svcRefLines.size(), "HallOperationsServiceImpl should declare exactly 3 DS <reference> elements");
+            for (String iface : List.of(
+                    "com.group6.bms.api.module3.NotificationAnalyticsService",
+                    "com.group6.bms.api.module4.BookingLifecycleService",
+                    "com.group6.bms.api.module5.AuthLoyaltyService")) {
+                String refLine = svcRefLines.stream()
+                        .filter(line -> line.contains("interface=\"" + iface + "\""))
+                        .findFirst()
+                        .orElseThrow(() -> new AssertionError("M2 DS XML missing <reference> for " + iface));
+                assertTrue(refLine.contains("cardinality=\"0..1\""), iface + " must be OPTIONAL (0..1): " + refLine);
+                assertTrue(refLine.contains("policy=\"dynamic\""), iface + " must be DYNAMIC: " + refLine);
+                assertTrue(refLine.contains("policy-option=\"greedy\""), iface + " must be GREEDY: " + refLine);
+            }
+            JarEntry cmdDs = jf.getJarEntry("OSGI-INF/com.group6.bms.module2.internal.HallOperationsCommands.xml");
+            assertNotNull(cmdDs, "DS component XML must exist for HallOperationsCommands");
+            String cmdXml = new String(jf.getInputStream(cmdDs).readAllBytes(), StandardCharsets.UTF_8);
+            List<String> cmdRefLines = Arrays.stream(cmdXml.split("\\R"))
+                    .filter(line -> line.contains("<reference"))
+                    .toList();
+            assertEquals(2, cmdRefLines.size(), "HallOperationsCommands should declare exactly 2 DS <reference> elements");
+            for (String iface : List.of(
+                    "com.group6.bms.module2.internal.HallAdminOperations",
+                    "org.osgi.service.cm.ConfigurationAdmin")) {
+                String refLine = cmdRefLines.stream()
+                        .filter(line -> line.contains("interface=\"" + iface + "\""))
+                        .findFirst()
+                        .orElseThrow(() -> new AssertionError("M2 CLI DS XML missing <reference> for " + iface));
+                assertTrue(refLine.contains("cardinality=\"0..1\""), iface + " must be OPTIONAL (0..1): " + refLine);
+                assertTrue(refLine.contains("policy=\"dynamic\""), iface + " must be DYNAMIC: " + refLine);
+                assertTrue(refLine.contains("policy-option=\"greedy\""), iface + " must be GREEDY: " + refLine);
+            }
         }
         Bundle demoCliBundle = findBundle("com.group6.bms.osgi.demo-cli");
         assertThrows(ClassNotFoundException.class,
@@ -882,13 +924,55 @@ class FelixContainerIT {
         }
         assertTrue(refused, "after restart Module 4 must rebind Module 2 and refuse blocked seat 2F again");
 
-        // 8. Live ConfigAdmin change through m2:reconfig: dynamic pricing off -> base price, no restart
+        // 8. Live ConfigAdmin change through m2:reconfig: dynamic pricing off -> base price, re-enable -> original dynamic price,
+        //    then discount update -> strictly lower non-base price, all without bundle restart.
+        //    Use an early-bird booking timestamp (now - 2 days => 3-4 days before Show #1 at now + 48h) so the
+        //    pre-reconfig price strictly differs from base RM 18.00 across all 4 day/hour regimes.
+        LocalDateTime earlyBirdTime = LocalDateTime.now().minusDays(2);
+        BigDecimal dynamicBefore = rebound.calculateDynamicPrice(1, "1B", earlyBirdTime);
+        assertNotEquals(0, new BigDecimal("18.00").compareTo(dynamicBefore),
+                "Pre-reconfig dynamic price must differ from base RM 18.00 on every day/hour, got " + dynamicBefore);
         Object cliAfterRestart = awaitServiceByFilter("(osgi.command.scope=m2)", 5000);
         cliAfterRestart.getClass().getMethod("reconfig", String.class, String.class)
                 .invoke(cliAfterRestart, "dynamicPricingEnabled", "false");
         assertTrue(awaitTrue(() -> new BigDecimal("18.00")
-                        .compareTo(rebound.calculateDynamicPrice(1, "1B", LocalDateTime.now())) == 0, 3000),
+                        .compareTo(rebound.calculateDynamicPrice(1, "1B", earlyBirdTime)) == 0, 3000),
                 "ConfigAdmin @Modified must switch Module 2 pricing off live");
+        // Re-enable dynamic pricing first and prove live restoration to dynamicBefore before changing discount
+        cliAfterRestart.getClass().getMethod("reconfig", String.class, String.class)
+                .invoke(cliAfterRestart, "dynamicPricingEnabled", "true");
+        assertTrue(awaitTrue(() -> dynamicBefore
+                        .compareTo(rebound.calculateDynamicPrice(1, "1B", earlyBirdTime)) == 0, 3000),
+                "ConfigAdmin @Modified must re-enable Module 2 dynamic pricing live");
+        // Then increase early-bird discount from 10% to 25% and verify strictly lower non-base price live
+        cliAfterRestart.getClass().getMethod("reconfig", String.class, String.class)
+                .invoke(cliAfterRestart, "earlyBirdDiscountPercent", "25");
+        assertTrue(awaitTrue(() -> {
+                    BigDecimal p = rebound.calculateDynamicPrice(1, "1B", earlyBirdTime);
+                    return dynamicBefore.compareTo(p) > 0 && new BigDecimal("18.00").compareTo(p) != 0;
+                }, 3000),
+                "ConfigAdmin @Modified must apply updated earlyBirdDiscountPercent=25 live");
+    }
+
+    @FunctionalInterface
+    private interface ThrowingRunnable {
+        void run() throws Exception;
+    }
+
+    private void withModule2Stopped(ThrowingRunnable body) throws Exception {
+        stopModule2Bundle();
+        try {
+            body.run();
+        } finally {
+            restoreModule2Bundle();
+        }
+    }
+
+    private void restoreModule2Bundle() throws Exception {
+        Bundle m2 = findBundle("com.group6.bms.osgi.module2-hall");
+        if (m2 != null && m2.getState() != Bundle.ACTIVE) {
+            m2.start();
+        }
     }
 
     private boolean awaitTrue(java.util.function.BooleanSupplier condition, long timeoutMs) throws InterruptedException {
