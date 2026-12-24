@@ -46,25 +46,25 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Module 5 Spring Security configuration (M5.1 JWT authentication and M5.2 RBAC).
+ * Module 5 Spring Security configuration (M5.1 JWT authentication and M5.2
+ * RBAC).
  *
- * <p>Adding Spring Security to the classpath would otherwise lock every endpoint, so two filter chains are defined:
+ * <p>
+ * Two filter chains are defined:
  * <ol>
- *   <li>{@code /api/v1/module5/**}: stateless HS256 JWT bearer authentication with role checks.</li>
- *   <li>Every other path (upstream endpoints, Module 4, the static UI, Swagger and the H2 console): left open with
- *       CSRF disabled exactly as before Module 5 was added, so existing behaviour does not change. Securing those
- *       paths is a group decision outside Module 5's scope.</li>
+ * <li>{@code /api/v1/module5/**} and {@code /api/v1/module3/**}:
+ * stateless HS256 JWT bearer authentication.</li>
+ * <li>Every other path remains open as before Module 5 was added.</li>
  * </ol>
  */
 @Configuration
 @EnableMethodSecurity
-@SecurityScheme(name = Module5SecurityConfig.BEARER_SCHEME, type = SecuritySchemeType.HTTP,
-        scheme = "bearer", bearerFormat = "JWT",
-        description = "Paste the accessToken returned by POST /api/v1/module5/auth/login")
+@SecurityScheme(name = Module5SecurityConfig.BEARER_SCHEME, type = SecuritySchemeType.HTTP, scheme = "bearer", bearerFormat = "JWT", description = "Paste the accessToken returned by POST /api/v1/module5/auth/login")
 public class Module5SecurityConfig {
 
     public static final String BEARER_SCHEME = "bearerAuth";
     private static final String MODULE5_PATHS = "/api/v1/module5/**";
+    private static final String MODULE3_PATHS = "/api/v1/module3/**";
     private static final Logger log = LoggerFactory.getLogger(Module5SecurityConfig.class);
 
     @Bean
@@ -106,9 +106,12 @@ public class Module5SecurityConfig {
     }
 
     /**
-     * Converts a validated token into an authentication using the account's CURRENT role and status from the
-     * database, so a role change or deactivation takes effect immediately for tokens already issued.
-     * Deliberately not a bean: Spring Boot would otherwise register any Converter bean with Spring MVC.
+     * Converts a validated token into an authentication using the account's CURRENT
+     * role and status from the
+     * database, so a role change or deactivation takes effect immediately for
+     * tokens already issued.
+     * Deliberately not a bean: Spring Boot would otherwise register any Converter
+     * bean with Spring MVC.
      */
     static final class AccountStatusJwtConverter implements Converter<Jwt, AbstractAuthenticationToken> {
 
@@ -144,7 +147,8 @@ public class Module5SecurityConfig {
             JwtDecoder module5JwtDecoder,
             UserAccountRepository userAccountRepository,
             ObjectMapper objectMapper) throws Exception {
-        AccountStatusJwtConverter module5JwtAuthenticationConverter = new AccountStatusJwtConverter(userAccountRepository);
+        AccountStatusJwtConverter module5JwtAuthenticationConverter = new AccountStatusJwtConverter(
+                userAccountRepository);
         AuthenticationEntryPoint entryPoint = (request, response, ex) -> {
             boolean deactivated = ex instanceof DisabledException;
             writeError(response, objectMapper, HttpStatus.UNAUTHORIZED,
@@ -152,12 +156,11 @@ public class Module5SecurityConfig {
                     deactivated ? "This account has been deactivated."
                             : "Authentication is required: supply a valid Bearer token.");
         };
-        AccessDeniedHandler accessDeniedHandler = (request, response, ex) ->
-                writeError(response, objectMapper, HttpStatus.FORBIDDEN, "FORBIDDEN",
-                        "You do not have permission to perform this operation.");
+        AccessDeniedHandler accessDeniedHandler = (request, response, ex) -> writeError(response, objectMapper,
+                HttpStatus.FORBIDDEN, "FORBIDDEN",
+                "You do not have permission to perform this operation.");
 
-        http.securityMatcher(MODULE5_PATHS)
-                .csrf(AbstractHttpConfigurer::disable)
+        http.securityMatcher(MODULE5_PATHS, MODULE3_PATHS).csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.POST, "/api/v1/module5/auth/register", "/api/v1/module5/auth/login")
@@ -175,7 +178,10 @@ public class Module5SecurityConfig {
         return http.build();
     }
 
-    /** Keeps every non-Module-5 path behaving exactly as it did before Spring Security was added. */
+    /**
+     * Keeps every non-Module-5 path behaving exactly as it did before Spring
+     * Security was added.
+     */
     @Bean
     @Order(2)
     public SecurityFilterChain openNonModule5FilterChain(HttpSecurity http) throws Exception {
@@ -185,7 +191,10 @@ public class Module5SecurityConfig {
         return http.build();
     }
 
-    /** Ignores any Bearer header on the public register/login endpoints so a stale token cannot block login. */
+    /**
+     * Ignores any Bearer header on the public register/login endpoints so a stale
+     * token cannot block login.
+     */
     private static BearerTokenResolver module5BearerTokenResolver() {
         DefaultBearerTokenResolver delegate = new DefaultBearerTokenResolver();
         return request -> request.getRequestURI().startsWith(request.getContextPath() + "/api/v1/module5/auth/")
@@ -194,7 +203,7 @@ public class Module5SecurityConfig {
     }
 
     private static void writeError(HttpServletResponse response, ObjectMapper objectMapper,
-                                   HttpStatus status, String errorCode, String message) throws IOException {
+            HttpStatus status, String errorCode, String message) throws IOException {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("timestamp", LocalDateTime.now().toString());
         body.put("status", status.value());

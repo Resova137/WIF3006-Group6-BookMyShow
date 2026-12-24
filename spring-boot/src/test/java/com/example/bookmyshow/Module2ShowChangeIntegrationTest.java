@@ -153,7 +153,7 @@ class Module2ShowChangeIntegrationTest {
         assertThat(result.getAffectedBookings()).containsExactlyInAnyOrder(bookingA, bookingB);
         assertThat(result.getRefunds()).hasSize(2).allSatisfy(r -> assertThat(r.getRefundPercent()).isEqualTo(100));
         assertThat(result.getRefundFailures()).isEmpty();
-        assertThat(result.getNotificationsSkipped()).isEqualTo(2); // Module 3 not built yet
+        assertThat(result.getNotificationsSkipped()).isEqualTo(0); 
 
         // Module 4 now shows both bookings as cancelled
         assertThat(affectedBookingRepository.findByShowIdAndStatusOrderByCreatedAtAsc(showId, BookingStatus.CONFIRMED)).isEmpty();
