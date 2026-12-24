@@ -5,9 +5,11 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Pure Java service contract slot for Module 3: Notifications, Box-Office Analytics and Reporting.
+ * Pure Java service contract slot for Module 3: Notifications, Box-Office
+ * Analytics and Reporting.
  * Assigned Owner: Lim Qian Hui (22091617).
- * Teammate implements this interface with a Spring @Service on branch feature/module-3.
+ * Teammate implements this interface with a Spring @Service on branch
+ * feature/module-3.
  */
 public interface NotificationAnalyticsService {
 
@@ -20,7 +22,9 @@ public interface NotificationAnalyticsService {
     /** M3.2 Sold-out show waitlist automatic seat-release alert. */
     List<Map<String, Object>> notifyWaitlistOnSeatRelease(int showId, int releasedSeatCount);
 
-    /** M3.3 Multi-dimensional box-office revenue and occupancy analytics dashboard. */
+    /**
+     * M3.3 Multi-dimensional box-office revenue and occupancy analytics dashboard.
+     */
     Map<String, Object> getBoxOfficeAnalytics(LocalDate fromDate, LocalDate toDate, Integer movieId, Integer theaterId);
 
     /** M3.4 Peak-hour demand and cancellation trend analysis. */

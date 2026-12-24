@@ -6,10 +6,13 @@ import com.example.bookmyshow.module2.api.HallOperationsService;
 import com.example.bookmyshow.module3.api.NotificationAnalyticsService;
 import com.example.bookmyshow.module4.dto.*;
 import com.example.bookmyshow.module4.enums.BookingStatus;
+import com.example.bookmyshow.module4.enums.DiscountType;
 import com.example.bookmyshow.module4.enums.HoldStatus;
 import com.example.bookmyshow.module4.enums.PaymentMethod;
 import com.example.bookmyshow.module4.model.BookingOrder;
+import com.example.bookmyshow.module4.model.PromoCode;
 import com.example.bookmyshow.module4.repository.BookingOrderRepository;
+import com.example.bookmyshow.module4.repository.PromoCodeRepository;
 import com.example.bookmyshow.module4.repository.ShowSeatRepository;
 import com.example.bookmyshow.module4.service.BookingLifecycleService;
 import com.example.bookmyshow.module5.api.AuthLoyaltyService;
@@ -43,6 +46,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -75,6 +79,9 @@ class Module4CrossModuleIntegrationTest {
 
     @Autowired
     private BookingOrderRepository bookingOrderRepository;
+
+    @Autowired
+    private PromoCodeRepository promoCodeRepository;
 
     @Autowired
     private PlatformTransactionManager transactionManager;
@@ -293,23 +300,111 @@ class Module4CrossModuleIntegrationTest {
         // Cleanup
         bookingService.cancelBooking(receipt.getBookingReference(), new CancelBookingRequest("cleanup"));
 
-        // 5. Points discount exceeding remaining total clamps totalPaid safely at RM 0.00 (never negative)
+        // 5. Points discount exceeding payable amount is rejected with 400 LOYALTY_DISCOUNT_EXCEEDS_PAYABLE
+        //    so Spring rolls back M5's joined redemption and keeps the seat hold ACTIVE (zero wasted points).
         stubM5.reset();
         stubM5.setRedeemDiscount(new BigDecimal("999.00"));
         SeatHoldResponse capHold = bookingService.createSeatHold(
                 SeatHoldRequest.builder().userId(1).showId(1).seatNumbers(List.of("2C")).build());
-        CheckoutResponse capReceipt = bookingService.checkout(CheckoutRequest.builder()
+        CheckoutRequest overRedeemReq = CheckoutRequest.builder()
                 .holdToken(capHold.getHoldToken())
                 .paymentMethod(PaymentMethod.CARD)
                 .paymentDetails("VISA-4242")
                 .pointsToRedeem(5000)
+                .build();
+        mockMvc.perform(post("/api/v1/module4/checkout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(overRedeemReq)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("LOYALTY_DISCOUNT_EXCEEDS_PAYABLE"));
+        assertThat(stubM5.getRedeemCalls()).isEqualTo(1);
+        assertThat(stubM5.getAccrueCalls()).isEqualTo(0);
+        assertThat(bookingService.getSeatHold(capHold.getHoldToken()).getStatus()).isEqualTo(HoldStatus.ACTIVE);
+
+        // 5a2. Sub-cent over-redemption (RM 28.004 > RM 28.00) must report exact RM 28.004 instead of self-contradictory RM 28.00
+        stubM5.reset();
+        stubM5.setRedeemDiscount(new BigDecimal("28.004"));
+        mockMvc.perform(post("/api/v1/module4/checkout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(overRedeemReq)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("LOYALTY_DISCOUNT_EXCEEDS_PAYABLE"))
+                .andExpect(jsonPath("$.message", containsString("RM 28.004")))
+                .andExpect(jsonPath("$.message", containsString("RM 28.00")));
+        assertThat(stubM5.getRedeemCalls()).isEqualTo(1);
+        assertThat(stubM5.getAccrueCalls()).isEqualTo(0);
+        assertThat(bookingService.getSeatHold(capHold.getHoldToken()).getStatus()).isEqualTo(HoldStatus.ACTIVE);
+
+        // 5b. Exact-match loyalty discount (RM 28.00 on RM 28.00 seat 2C) succeeds with totalPaid = RM 0.00
+        stubM5.reset();
+        stubM5.setRedeemDiscount(new BigDecimal("28.00"));
+        CheckoutResponse exactMatchReceipt = bookingService.checkout(CheckoutRequest.builder()
+                .holdToken(capHold.getHoldToken())
+                .paymentMethod(PaymentMethod.CARD)
+                .paymentDetails("VISA-4242")
+                .pointsToRedeem(2800)
                 .build());
-        assertThat(capReceipt.getLoyaltyDiscountAmount()).isEqualByComparingTo("28.00");
-        assertThat(capReceipt.getDiscountAmount()).isEqualByComparingTo("28.00");
-        assertThat(capReceipt.getTotalPaid()).isEqualByComparingTo("0.00");
+        assertThat(exactMatchReceipt.getLoyaltyDiscountAmount()).isEqualByComparingTo("28.00");
+        assertThat(exactMatchReceipt.getDiscountAmount()).isEqualByComparingTo("28.00");
+        assertThat(exactMatchReceipt.getTotalPaid()).isEqualByComparingTo("0.00");
+        assertThat(exactMatchReceipt.getPointsRedeemed()).isEqualTo(2800);
         assertThat(stubM5.getRedeemCalls()).isEqualTo(1);
         assertThat(stubM5.getAccrueCalls()).isEqualTo(1);
-        bookingService.cancelBooking(capReceipt.getBookingReference(), new CancelBookingRequest("cleanup"));
+        bookingService.cancelBooking(exactMatchReceipt.getBookingReference(), new CancelBookingRequest("cleanup"));
+
+        // 5c. 100%-discount promo (afterPromo == RM 0.00) with pointsToRedeem > 0 rejects BEFORE invoking M5!
+        PromoCode free100 = promoCodeRepository.save(PromoCode.builder()
+                .code("FREE100_STUB")
+                .description("100% test promo")
+                .discountType(DiscountType.PERCENTAGE)
+                .discountValue(new BigDecimal("100.00"))
+                .minSpend(BigDecimal.ZERO)
+                .requiresCombo(false)
+                .validFrom(LocalDateTime.now().minusDays(1))
+                .validUntil(LocalDateTime.now().plusDays(7))
+                .maxUses(10)
+                .usedCount(0)
+                .active(true)
+                .build());
+        try {
+            stubM5.reset();
+            stubM5.setRedeemDiscount(new BigDecimal("1.00"));
+            SeatHoldResponse freeHold = bookingService.createSeatHold(
+                    SeatHoldRequest.builder().userId(1).showId(1).seatNumbers(List.of("2C")).build());
+            CheckoutRequest freeWithPts = CheckoutRequest.builder()
+                    .holdToken(freeHold.getHoldToken())
+                    .paymentMethod(PaymentMethod.CARD)
+                    .paymentDetails("VISA-4242")
+                    .promoCode("FREE100_STUB")
+                    .pointsToRedeem(100)
+                    .build();
+            mockMvc.perform(post("/api/v1/module4/checkout")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(freeWithPts)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errorCode").value("LOYALTY_DISCOUNT_EXCEEDS_PAYABLE"));
+            assertThat(stubM5.getRedeemCalls()).isEqualTo(0);
+            assertThat(stubM5.getAccrueCalls()).isEqualTo(0);
+            assertThat(bookingService.getSeatHold(freeHold.getHoldToken()).getStatus()).isEqualTo(HoldStatus.ACTIVE);
+            assertThat(promoCodeRepository.findByCodeIgnoreCase("FREE100_STUB").orElseThrow().getUsedCount()).isEqualTo(0);
+
+            // Retrying with pointsToRedeem=0 succeeds cleanly with totalPaid=0.00
+            CheckoutResponse freeReceipt = bookingService.checkout(CheckoutRequest.builder()
+                    .holdToken(freeHold.getHoldToken())
+                    .paymentMethod(PaymentMethod.CARD)
+                    .paymentDetails("VISA-4242")
+                    .promoCode("FREE100_STUB")
+                    .pointsToRedeem(0)
+                    .build());
+            assertThat(freeReceipt.getTotalPaid()).isEqualByComparingTo("0.00");
+            assertThat(freeReceipt.getPointsRedeemed()).isEqualTo(0);
+            assertThat(freeReceipt.getLoyaltyDiscountAmount()).isEqualByComparingTo("0.00");
+            assertThat(stubM5.getRedeemCalls()).isEqualTo(0);
+            assertThat(stubM5.getAccrueCalls()).isEqualTo(1);
+            bookingService.cancelBooking(freeReceipt.getBookingReference(), new CancelBookingRequest("cleanup"));
+        } finally {
+            promoCodeRepository.deleteById(free100.getId());
+        }
 
         // 6. When M5 is present but pointsToRedeem=0, redeemPointsForDiscount is NOT called while accrueLoyaltyPoints IS called
         stubM5.reset();
@@ -447,6 +542,42 @@ class Module4CrossModuleIntegrationTest {
         assertThat(nestedDynamicFallbackHold.getSeatSubtotal()).isEqualByComparingTo("28.00");
         assertThat(bookingService.getSeatHold(nestedDynamicFallbackHold.getHoldToken()).getStatus()).isEqualTo(HoldStatus.ACTIVE);
         bookingService.releaseSeatHold(nestedDynamicFallbackHold.getHoldToken());
+    }
+
+    @Test
+    void checkoutRejectsActiveHoldWhenM2BlocksSeatOrCancelsShowWithoutChargingOrDeductingPoints() throws Exception {
+        // Acquire a valid active hold on seat 1F before M2 blocks the seat / cancels the show
+        SeatHoldResponse hold = bookingService.createSeatHold(
+                SeatHoldRequest.builder().userId(1).showId(1).seatNumbers(List.of("1F")).build());
+        assertThat(hold.getStatus()).isEqualTo(HoldStatus.ACTIVE);
+
+        // Simulate M2 blocking the seat or cancelling the show while the hold is still active
+        stubM2.blockSeat(1, "1F");
+        stubM5.setRedeemDiscount(new BigDecimal("5.00"));
+        long existingOrders = bookingOrderRepository.count();
+
+        CheckoutRequest checkoutReq = CheckoutRequest.builder()
+                .holdToken(hold.getHoldToken())
+                .paymentMethod(PaymentMethod.CARD)
+                .paymentDetails("VISA-4242")
+                .pointsToRedeem(250)
+                .build();
+
+        mockMvc.perform(post("/api/v1/module4/checkout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(checkoutReq)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("SEAT_BLOCKED"));
+
+        // Neither payment confirmation, loyalty point redemption/accrual, nor BookingOrder creation may occur
+        assertThat(stubM5.getRedeemCalls()).isEqualTo(0);
+        assertThat(stubM5.getAccrueCalls()).isEqualTo(0);
+        assertThat(bookingOrderRepository.count()).isEqualTo(existingOrders);
+        ShowSeat seat1F = showSeatRepository.findByShowIdOrderBySeatNoAsc(1).stream()
+                .filter(s -> s.getSeatNo().equals("1F")).findFirst().orElseThrow();
+        assertThat(seat1F.isAvailable()).isTrue();
+
+        bookingService.releaseSeatHold(hold.getHoldToken());
     }
 
     @TestConfiguration

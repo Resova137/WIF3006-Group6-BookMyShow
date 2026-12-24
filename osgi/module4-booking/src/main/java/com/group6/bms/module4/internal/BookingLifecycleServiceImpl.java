@@ -602,6 +602,22 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                     }
                 }
 
+                // Gap 7 / M2.4 parity guard: Re-verify with Module 2 under the seat lock before payment or loyalty redemption
+                // so seats blocked or shows cancelled after a hold was created can never be charged or confirmed.
+                HallOperationsService m2 = this.hallOperations;
+                if (m2 != null) {
+                    List<String> blockedSeats = new ArrayList<>();
+                    for (String seatNo : hold.seatNumbers()) {
+                        if (m2.isSeatBlocked(hold.showId(), seatNo)) {
+                            blockedSeats.add(seatNo);
+                        }
+                    }
+                    if (!blockedSeats.isEmpty()) {
+                        throw new IllegalStateException("SEAT_BLOCKED: One or more held seats are blocked or the show has been cancelled: "
+                                + String.join(", ", blockedSeats));
+                    }
+                }
+
                 // Compute F&B combo bundle total (M4.5)
                 BigDecimal comboTotal = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
                 List<String> comboParts = new ArrayList<>();
@@ -665,6 +681,15 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                 int appliedPointsRedeemed = 0;
                 BigDecimal loyaltyDiscount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
                 if (pointsToRedeem > 0) {
+                    if (afterPromo.compareTo(BigDecimal.ZERO) <= 0) {
+                        throw new IllegalArgumentException(
+                                "LOYALTY_DISCOUNT_EXCEEDS_PAYABLE: Order payable amount after promo is already RM 0.00; "
+                                + "set pointsToRedeem=0 so no loyalty points are wasted. Hold " + holdToken + " remains ACTIVE.");
+                    }
+                    // Parity with Spring Boot: reject redemptions whose discount exceeds the payable amount
+                    // so Module 4 rolls back its local JDBC transaction and keeps the hold ACTIVE.
+                    // Note: OSGi bundles use separate persistence stores without JTA/XA; if a future OSGi M5 bundle
+                    // commits inside redeemPointsForDiscount, rolling back M4's JDBC connection does not undo M5's DB.
                     BigDecimal redeemed = m5.redeemPointsForDiscount(hold.userId(), pointsToRedeem);
                     if (redeemed == null) {
                         redeemed = BigDecimal.ZERO;
@@ -672,7 +697,16 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                     if (redeemed.compareTo(BigDecimal.ZERO) < 0) {
                         throw new IllegalArgumentException("INVALID_LOYALTY_DISCOUNT: Loyalty points discount cannot be negative.");
                     }
-                    loyaltyDiscount = redeemed.min(afterPromo).setScale(2, RoundingMode.HALF_UP);
+                    if (redeemed.compareTo(afterPromo) > 0) {
+                        throw new IllegalArgumentException(
+                                "LOYALTY_DISCOUNT_EXCEEDS_PAYABLE: Loyalty discount (RM "
+                                + formatDiscountForMessage(redeemed)
+                                + " for " + pointsToRedeem + " points) exceeds payable amount (RM "
+                                + afterPromo.toPlainString()
+                                + "). Reduce pointsToRedeem so no loyalty points are wasted. Hold "
+                                + holdToken + " remains ACTIVE.");
+                    }
+                    loyaltyDiscount = redeemed.setScale(2, RoundingMode.HALF_UP);
                     appliedPointsRedeemed = pointsToRedeem;
                 }
 
@@ -806,8 +840,22 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                     throw new IllegalStateException("BOOKING_ALREADY_CANCELLED: Booking " + bookingReference + " already cancelled.");
                 }
 
+                // B2 parity: resolve live Show start time from shows table (falling back to order snapshot if absent)
+                LocalDateTime effectiveShowDt = showDt;
+                try (PreparedStatement ps = conn.prepareStatement("SELECT show_datetime FROM shows WHERE id = ?")) {
+                    ps.setInt(1, showId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next()) {
+                            Timestamp liveTs = rs.getTimestamp("show_datetime");
+                            if (liveTs != null) {
+                                effectiveShowDt = liveTs.toLocalDateTime();
+                            }
+                        }
+                    }
+                }
+
                 LocalDateTime now = LocalDateTime.now();
-                long mins = Duration.between(now, showDt).toMinutes();
+                long mins = Duration.between(now, effectiveShowDt).toMinutes();
                 long hours = Math.max(0, mins / 60);
 
                 int refundPct;
@@ -844,11 +892,12 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                 }
 
                 try (PreparedStatement ps = conn.prepareStatement(
-                        "UPDATE booking_orders SET status = 'CANCELLED', refund_percent = ?, refund_amount = ?, refund_reference = ? WHERE booking_reference = ?")) {
-                    ps.setInt(1, refundPct);
-                    ps.setBigDecimal(2, refundAmount);
-                    ps.setString(3, refundRef);
-                    ps.setString(4, bookingReference);
+                        "UPDATE booking_orders SET show_datetime = ?, status = 'CANCELLED', refund_percent = ?, refund_amount = ?, refund_reference = ? WHERE booking_reference = ?")) {
+                    ps.setTimestamp(1, Timestamp.valueOf(effectiveShowDt));
+                    ps.setInt(2, refundPct);
+                    ps.setBigDecimal(3, refundAmount);
+                    ps.setString(4, refundRef);
+                    ps.setString(5, bookingReference);
                     ps.executeUpdate();
                 }
 
@@ -1071,6 +1120,13 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
         if (raw == null) return List.of();
         return raw.stream().filter(Objects::nonNull).map(s -> s.trim().toUpperCase(Locale.ROOT))
                 .filter(s -> !s.isEmpty()).distinct().sorted().toList();
+    }
+
+    private String formatDiscountForMessage(BigDecimal value) {
+        BigDecimal stripped = value.stripTrailingZeros();
+        return stripped.scale() > 2
+                ? stripped.toPlainString()
+                : value.setScale(2, RoundingMode.HALF_UP).toPlainString();
     }
 
     private boolean isAgeEligibilityApproved(Map<String, Object> result) {

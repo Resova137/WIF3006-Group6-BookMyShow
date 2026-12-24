@@ -42,6 +42,12 @@
         </dependency>
         <dependency>
             <groupId>com.group6.bms.osgi</groupId>
+            <artifactId>module2-hall</artifactId>
+            <version>${project.version}</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.group6.bms.osgi</groupId>
             <artifactId>module4-booking</artifactId>
             <version>${project.version}</version>
             <scope>provided</scope>
@@ -153,6 +159,12 @@
                                 <artifactItem>
                                     <groupId>com.group6.bms.osgi</groupId>
                                     <artifactId>bookmyshow-api</artifactId>
+                                    <version>${project.version}</version>
+                                </artifactItem>
+                                <!-- Module 2 Hall Operations bundle (Elysia Yung Shi Xi) -->
+                                <artifactItem>
+                                    <groupId>com.group6.bms.osgi</groupId>
+                                    <artifactId>module2-hall</artifactId>
                                     <version>${project.version}</version>
                                 </artifactItem>
                                 <artifactItem>

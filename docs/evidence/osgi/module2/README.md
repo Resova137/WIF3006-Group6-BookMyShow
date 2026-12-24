@@ -1,0 +1,16 @@
+# Module 2 OSGi Evidence — Elysia Yung Shi Xi (23004935)
+
+Module 2: Hall Operations, Smart Scheduling & Dynamic Pricing, running as the `module2-hall` bundle inside Apache Felix (OSGi R8) together with Niu Bingkun's Module 4 (`module4-booking`).
+
+How these were captured: inside `osgi/`, run `./mvnw clean verify` (all tests pass), then `./osgi-runtime/run-felix.sh` and type the `m2:` / `bms:` Gogo commands shown in each screenshot.
+
+| Screenshot | Use case | What it proves |
+|---|---|---|
+| `M2_OSGi_1_status_seatmap_block_refused_price.png` | M2.2, M2.3 | `m2:status` shows Module 2 found Module 4 through the OSGi Service Registry (`module4Booking BOUND`) while Modules 3 and 5 are not deployed (`UNAVAILABLE`) and Module 2 still works. `m2:seatmap 1` draws the hall. `m2:block 1 1A MAINTENANCE` blocks a seat, and Niu's Module 4 then refuses `bms:hold 1 1A` with `SEAT_BLOCKED`. The two bundles never reference each other's classes; they talk only through the `HallOperationsService` interface. |
+| `M2_OSGi_2_dynamic_price_peak_hours.png` | M2.3 | `m2:price 2 2A`: show 2 starts at 21:10 (peak hours), so the premium seat's base price of RM 28 gets +15% = RM 32.20, rounded to the nearest RM 0.50 = **RM 32.00**. |
+| `M2_OSGi_3_occupancy_and_utilisation.png` | M2.5 | `m2:occupancy 1`: booked / sellable seats; the blocked seat 1A is left out of the sellable total (11, not 12). `m2:utilisation 1 today`: Hall 1 screened 340 minutes out of 900 opening minutes (09:00-24:00) = **37.8%**, with 40 minutes of cleaning gaps and 520 idle minutes. |
+| `M2_OSGi_4_live_configadmin_reconfig.png` | M2.3 (OSGi feature) | `m2:reconfig weekendSurchargePercent 30` sends a new setting to OSGi **ConfigurationAdmin** (PID `com.group6.bms.module2.hall`). Module 2's `@Modified` method applies it immediately ("Settings changed live via ConfigAdmin") and `m2:rules` shows 30%, **without restarting** anything. In Spring Boot the same change needs an edit to `application.properties` and a restart. |
+| `M2_OSGi_5_hot_unplug_and_restart.png` | OSGi feature | `stop 4` stops the Module 2 bundle while Felix keeps running: its service and its `m2:` commands disappear (`Command not found: m2:status`). `start 4` brings them back, and `m2:status` shows Module 4 re-bound automatically (`module4Booking BOUND`). This is OSGi dynamic hot-plugging; Module 4 kept running the whole time. |
+| `M2_OSGi_6_cancel_show_full_refund_via_module4.png` | M2.4 | A customer books seat 1B on show 1 through Module 4 (`bms:hold`, `bms:checkout`, RM 18.00). `m2:affected 1` finds that booking by asking Module 4. `m2:cancel 1 "Projector failure"` cancels the show; Module 2 asks Module 4 to cancel the booking as cinema-initiated, and the refund is **100% (RM 18.00)** instead of the normal 80% for a customer cancelling 2 days ahead. The customer alert is skipped and logged because Module 3 is not deployed yet (`Alerts sent/skipped: 0/1`), and nothing fails. |
+
+Automated tests behind these screenshots: 32 unit tests in `osgi/module2-hall/src/test` (M2.1-M2.5 + Gogo commands) and `FelixContainerIT.module2HallBundleWorksLiveWithModule4InsideOsgi`, which repeats the block / price / cancel / unplug / restart / ConfigAdmin checks automatically inside a real embedded Felix container.

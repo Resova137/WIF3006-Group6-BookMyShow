@@ -1,0 +1,13 @@
+package com.example.bookmyshow.module5.enums;
+
+public enum AuditAction {
+    ACCOUNT_REGISTERED,
+    LOGIN_SUCCEEDED,
+    LOGIN_FAILED,
+    LOGIN_BLOCKED_INACTIVE,
+    ROLE_CHANGED,
+    ACCOUNT_DEACTIVATED,
+    ACCOUNT_REACTIVATED,
+    POINTS_ACCRUED,
+    POINTS_REDEEMED
+}

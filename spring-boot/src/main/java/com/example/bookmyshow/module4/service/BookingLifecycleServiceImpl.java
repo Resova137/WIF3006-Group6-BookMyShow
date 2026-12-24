@@ -394,6 +394,23 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
             }
         }
 
+        // Gap 7 / M2.4 guard: Re-verify with Module 2 under the seat lock before payment or loyalty redemption
+        // so seats blocked or shows cancelled after a hold was created can never be charged or confirmed.
+        HallOperationsService m2 = hallOperationsProvider.getIfAvailable();
+        if (m2 != null) {
+            List<String> blockedSeats = new ArrayList<>();
+            for (ShowSeat seat : lockedSeats) {
+                if (m2.isSeatBlocked(show.getId(), seat.getSeatNo())) {
+                    blockedSeats.add(seat.getSeatNo());
+                }
+            }
+            if (!blockedSeats.isEmpty()) {
+                throw new BookingConflictException("SEAT_BLOCKED",
+                        "One or more held seats are blocked or the show has been cancelled: "
+                                + String.join(", ", blockedSeats));
+            }
+        }
+
         // M4.5: Calculate F&B combo bundle total and summary
         BigDecimal comboTotal = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         List<String> comboLabels = new ArrayList<>();
@@ -463,6 +480,10 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
         int appliedPointsRedeemed = 0;
         BigDecimal loyaltyDiscount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         if (pointsToRedeem > 0) {
+            if (afterPromo.compareTo(BigDecimal.ZERO) <= 0) {
+                throw new BusinessValidationException("LOYALTY_DISCOUNT_EXCEEDS_PAYABLE",
+                        "Order payable amount after promo is already RM 0.00; set pointsToRedeem=0 so no loyalty points are wasted. Your seat hold remains active.");
+            }
             BigDecimal redeemed;
             try {
                 redeemed = m5.redeemPointsForDiscount(user.getId(), pointsToRedeem);
@@ -482,7 +503,14 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                 throw new BusinessValidationException("INVALID_LOYALTY_DISCOUNT",
                         "Loyalty points discount cannot be negative.");
             }
-            loyaltyDiscount = redeemed.min(afterPromo).setScale(2, RoundingMode.HALF_UP);
+            if (redeemed.compareTo(afterPromo) > 0) {
+                throw new BusinessValidationException("LOYALTY_DISCOUNT_EXCEEDS_PAYABLE",
+                        "Loyalty discount (RM " + formatDiscountForMessage(redeemed)
+                                + " for " + pointsToRedeem + " points) exceeds payable amount (RM "
+                                + afterPromo.toPlainString()
+                                + "). Reduce pointsToRedeem so no loyalty points are wasted; your seat hold remains active.");
+            }
+            loyaltyDiscount = redeemed.setScale(2, RoundingMode.HALF_UP);
             appliedPointsRedeemed = pointsToRedeem;
         }
 
@@ -551,7 +579,7 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                 .build();
 
         bookingOrderRepository.save(order);
-        return toCheckoutResponse(order);
+        return toCheckoutResponse(order, showDateTime);
     }
 
     @Override
@@ -591,7 +619,8 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
 
         boolean cinemaInitiated = request != null && request.isCinemaInitiated();
         LocalDateTime now = LocalDateTime.now(clock);
-        long minutesBeforeShow = Duration.between(now, order.getShowDateTime()).toMinutes();
+        LocalDateTime effectiveShowDateTime = resolveLiveShowDateTime(order);
+        long minutesBeforeShow = Duration.between(now, effectiveShowDateTime).toMinutes();
         long hoursBeforeShow = Math.max(0, minutesBeforeShow / 60);
 
         int refundPercent;
@@ -628,6 +657,7 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
         }
         showSeatRepository.saveAll(lockedSeats);
 
+        order.setShowDateTime(effectiveShowDateTime);
         order.setStatus(BookingStatus.CANCELLED);
         order.setRefundPercent(refundPercent);
         order.setRefundAmount(refundAmount);
@@ -737,8 +767,17 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
     @Override
     @Transactional(readOnly = true)
     public List<CheckoutResponse> listBookings() {
-        return bookingOrderRepository.findAllByOrderByCreatedAtDesc().stream()
-                .map(this::toCheckoutResponse)
+        List<BookingOrder> orders = bookingOrderRepository.findAllByOrderByCreatedAtDesc();
+        Set<Integer> activeShowIds = orders.stream()
+                .filter(o -> o.getStatus() != BookingStatus.CANCELLED && o.getShowId() != null)
+                .map(BookingOrder::getShowId)
+                .collect(Collectors.toSet());
+        Map<Integer, Show> liveShowsById = activeShowIds.isEmpty()
+                ? Map.of()
+                : showRepository.findAllById(activeShowIds).stream()
+                        .collect(Collectors.toMap(Show::getId, s -> s, (a, b) -> a));
+        return orders.stream()
+                .map(order -> toCheckoutResponse(order, resolveShowDateTime(order, liveShowsById.get(order.getShowId()))))
                 .toList();
     }
 
@@ -840,6 +879,10 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
     }
 
     private CheckoutResponse toCheckoutResponse(BookingOrder order) {
+        return toCheckoutResponse(order, resolveLiveShowDateTime(order));
+    }
+
+    private CheckoutResponse toCheckoutResponse(BookingOrder order, LocalDateTime effectiveShowDateTime) {
         return CheckoutResponse.builder()
                 .bookingReference(order.getBookingReference())
                 .holdToken(order.getHoldToken())
@@ -848,7 +891,7 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                 .showId(order.getShowId())
                 .movieName(order.getMovieName())
                 .theaterName(order.getTheaterName())
-                .showDateTime(order.getShowDateTime())
+                .showDateTime(effectiveShowDateTime)
                 .seatNumbers(parseSeats(order.getSeatNumbers()))
                 .seatSubtotal(order.getSeatSubtotal())
                 .comboSummary(order.getComboSummary())
@@ -874,6 +917,22 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                 .refundReference(order.getRefundReference())
                 .cancelledAt(order.getCancelledAt())
                 .build();
+    }
+
+    private LocalDateTime resolveLiveShowDateTime(BookingOrder order) {
+        if (order.getStatus() != BookingStatus.CANCELLED && order.getShowId() != null) {
+            Show liveShow = showRepository.findById(order.getShowId()).orElse(null);
+            return resolveShowDateTime(order, liveShow);
+        }
+        return order.getShowDateTime();
+    }
+
+    private LocalDateTime resolveShowDateTime(BookingOrder order, Show liveShow) {
+        if (order.getStatus() != BookingStatus.CANCELLED
+                && liveShow != null && liveShow.getDate() != null && liveShow.getTime() != null) {
+            return extractShowDateTime(liveShow);
+        }
+        return order.getShowDateTime();
     }
 
     private LocalDateTime extractShowDateTime(Show show) {
@@ -911,6 +970,13 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                 .map(String::trim)
                 .filter(s -> !s.isEmpty())
                 .toList();
+    }
+
+    private String formatDiscountForMessage(BigDecimal value) {
+        BigDecimal stripped = value.stripTrailingZeros();
+        return stripped.scale() > 2
+                ? stripped.toPlainString()
+                : value.setScale(2, RoundingMode.HALF_UP).toPlainString();
     }
 
     private boolean isAgeEligibilityApproved(Map<String, Object> result) {

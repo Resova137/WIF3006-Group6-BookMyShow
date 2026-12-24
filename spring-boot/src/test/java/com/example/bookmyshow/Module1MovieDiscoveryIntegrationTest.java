@@ -14,6 +14,8 @@ import com.example.bookmyshow.module4.dto.SeatHoldRequest;
 import com.example.bookmyshow.module4.dto.SeatHoldResponse;
 import com.example.bookmyshow.module4.enums.PaymentMethod;
 import com.example.bookmyshow.module4.service.BookingLifecycleService;
+import com.example.bookmyshow.module5.enums.Role;
+import com.example.bookmyshow.module5.service.AuthService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -64,6 +66,7 @@ class Module1MovieDiscoveryIntegrationTest {
     @Autowired private MovieRepository movieRepository;
     @Autowired private UserRepository userRepository;
     @Autowired private Module1Clock clock;
+    @Autowired private AuthService authService;
     @MockBean private NotificationAnalyticsService module3;
 
     @AfterEach
@@ -170,27 +173,40 @@ class Module1MovieDiscoveryIntegrationTest {
 
     // M1.4
 
+    /**
+     * Module 5 is present, so sending alerts needs a real CINEMA_STAFF account. It is created through Module 5's
+     * own account service and rolled back with the test; the real role check still runs.
+     */
+    private int staffUserId() {
+        return authService.createAccount("Module 1 Staff", "m1-staff@module1.test", "StaffPass123",
+                30, null, Role.CINEMA_STAFF).getUserId();
+    }
+
     @Test
     void tcM111_alertIsSentOnlyOnce() {
+        int staff = staffUserId();
         int cometRiders = movieId("Comet Riders");
         assertThat(service.manageWatchlist(CUSTOMER, cometRiders, true)).containsEntry("alertOn", true);
         assertError("ALREADY_IN_WATCHLIST", () -> service.manageWatchlist(CUSTOMER, cometRiders, true));
         assertThat(service.manageWatchlist(CUSTOMER, movieId("Star Harbour"), true)).containsEntry("alertOn", false);
 
-        assertThat(service.sendNowShowingAlerts(null)).isEqualTo(Map.of("sent", 0, "stored", 0, "skipped", 0));
+        assertError("STAFF_ID_REQUIRED", () -> service.sendNowShowingAlerts(null));
+        assertError("ACCESS_DENIED", () -> service.sendNowShowingAlerts(CUSTOMER));
+        assertThat(service.sendNowShowingAlerts(staff)).isEqualTo(Map.of("sent", 0, "stored", 0, "skipped", 0));
         clock.setOffsetHours(6);
-        assertThat(service.sendNowShowingAlerts(null)).isEqualTo(Map.of("sent", 1, "stored", 0, "skipped", 0));
-        assertThat(service.sendNowShowingAlerts(null)).isEqualTo(Map.of("sent", 0, "stored", 0, "skipped", 1));
+        assertThat(service.sendNowShowingAlerts(staff)).isEqualTo(Map.of("sent", 1, "stored", 0, "skipped", 0));
+        assertThat(service.sendNowShowingAlerts(staff)).isEqualTo(Map.of("sent", 0, "stored", 0, "skipped", 1));
         verify(module3, times(1)).dispatchSimulatedNotification(eq(CUSTOMER), any(), eq("NOW_SHOWING"), any());
     }
 
     @Test
     void tcM112_alertIsStoredWhenModule3Fails() {
+        int staff = staffUserId();
         when(module3.dispatchSimulatedNotification(anyInt(), any(), any(), any()))
                 .thenThrow(new IllegalStateException("Module 3 is down"));
         service.manageWatchlist(CUSTOMER, movieId("Comet Riders"), true);
         clock.setOffsetHours(6);
-        assertThat(service.sendNowShowingAlerts(null)).isEqualTo(Map.of("sent", 0, "stored", 1, "skipped", 0));
+        assertThat(service.sendNowShowingAlerts(staff)).isEqualTo(Map.of("sent", 0, "stored", 1, "skipped", 0));
         assertThat(service.getAlerts(CUSTOMER)).singleElement()
                 .satisfies(alert -> assertThat(alert.getStatus()).hasToString("STORED"));
     }

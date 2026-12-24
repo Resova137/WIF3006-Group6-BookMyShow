@@ -1,145 +1,269 @@
-<mxfile host="app.diagrams.net" modified="2026-12-12T01:15:00.000Z" agent="WIF3006-Group6" version="24.7.17">
+<mxfile host="app.diagrams.net" modified="2026-12-22T16:18:00.000Z" agent="WIF3006-Group6" version="24.7.17">
   <diagram id="fig52-sb-comp" name="Figure 5.2 Spring Boot Component Diagram">
-    <mxGraphModel dx="1220" dy="720" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1180" pageHeight="690" math="0" shadow="0" background="#FFFFFF">
+    <mxGraphModel dx="1340" dy="870" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1320" pageHeight="845" math="0" shadow="0" background="#FFFFFF">
       <root>
         <mxCell id="0"/>
         <mxCell id="1" parent="0"/>
 
-        <!-- Outer Spring Boot Fat JAR Container -->
+        <!-- Outer Spring Boot Executable Fat JAR Deployment Artifact -->
         <mxCell id="sb_env" value="«deployment artifact» Spring Boot 3.1.12 Executable Fat JAR (Java 17 Bytecode | Flat Application Classloader)" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;fontFamily=Arial;fontSize=13;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=2;spacingLeft=10;spacingTop=6;" vertex="1" parent="1">
-          <mxGeometry x="20" y="15" width="1140" height="660" as="geometry"/>
+          <mxGeometry x="18" y="14" width="1284" height="816" as="geometry"/>
         </mxCell>
 
-        <!-- Layer 1: Presentation & Web REST Layer -->
-        <mxCell id="layer_web" value="Presentation &amp; REST Controller Layer (Spring Web MVC + Springdoc OpenAPI)" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;fontFamily=Arial;fontSize=11.5;fontStyle=1;dashed=1;dashPattern=5 3;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;spacingLeft=8;spacingTop=5;" vertex="1" parent="1">
-          <mxGeometry x="40" y="50" width="1100" height="128" as="geometry"/>
+        <!-- Layer 1: Presentation & Web REST Controller Layer -->
+        <mxCell id="layer_web" value="Presentation &amp; REST Controller Layer (Spring Web MVC + Springdoc OpenAPI 2.2.0)" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;fontFamily=Arial;fontSize=11;fontStyle=1;dashed=1;dashPattern=5 3;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;spacingLeft=8;spacingTop=5;" vertex="1" parent="1">
+          <mxGeometry x="36" y="48" width="1248" height="142" as="geometry"/>
         </mxCell>
 
-        <mxCell id="comp_ui" value="«component»&#xa;Demo Web UI&#xa;(static/index.html)" style="shape=component;align=center;spacingLeft=16;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11.5;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;jettyWidth=14;jettyHeight=8;" vertex="1" parent="1">
-          <mxGeometry x="65" y="84" width="205" height="64" as="geometry"/>
+        <mxCell id="comp_ui" value="«component»&#xa;Demo Web UIs &amp; Swagger&#xa;• static/index.html (M4)&#xa;• static/module2.html (M2)&#xa;• /swagger-ui/index.html" style="shape=component;align=left;spacingLeft=20;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10.5;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.4;jettyWidth=12;jettyHeight=7;" vertex="1" parent="1">
+          <mxGeometry x="52" y="76" width="212" height="84" as="geometry"/>
         </mxCell>
 
-        <mxCell id="comp_swagger" value="«component»&#xa;Swagger / OpenAPI 3 UI&#xa;(/swagger-ui/index.html)" style="shape=component;align=center;spacingLeft=16;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11.5;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;jettyWidth=14;jettyHeight=8;" vertex="1" parent="1">
-          <mxGeometry x="300" y="84" width="215" height="64" as="geometry"/>
+        <mxCell id="comp_m1_ctrl" value="«component»&#xa;MovieDiscoveryController&#xa;(/api/v1/module1/*&#xa;+ Module1ExceptionHandler)" style="shape=component;align=center;spacingLeft=14;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10.5;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;jettyWidth=12;jettyHeight=7;" vertex="1" parent="1">
+          <mxGeometry x="282" y="78" width="212" height="80" as="geometry"/>
         </mxCell>
 
-        <mxCell id="comp_m4_ctrl" value="«component»&#xa;BookingLifecycleController&#xa;(/api/v1/module4/* + Advice)" style="shape=component;align=center;spacingLeft=16;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11.5;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.8;jettyWidth=14;jettyHeight=8;" vertex="1" parent="1">
-          <mxGeometry x="550" y="84" width="250" height="64" as="geometry"/>
+        <mxCell id="comp_m2_ctrl" value="«component»&#xa;HallOperationsController&#xa;(/api/v1/module2/*&#xa;+ Module2ExceptionHandler)" style="shape=component;align=center;spacingLeft=14;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10.5;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;jettyWidth=12;jettyHeight=7;" vertex="1" parent="1">
+          <mxGeometry x="512" y="78" width="212" height="80" as="geometry"/>
         </mxCell>
 
-        <mxCell id="comp_base_ctrl" value="«component»&#xa;Baseline REST Controllers&#xa;(5 Controllers / 11 Endpoints)" style="shape=component;align=center;spacingLeft=16;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=11.5;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;jettyWidth=14;jettyHeight=8;" vertex="1" parent="1">
-          <mxGeometry x="835" y="84" width="275" height="64" as="geometry"/>
+        <mxCell id="comp_m4_ctrl" value="«component»&#xa;BookingLifecycleController&#xa;(/api/v1/module4/*&#xa;+ Module4ExceptionHandler)" style="shape=component;align=center;spacingLeft=14;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10.5;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.8;jettyWidth=12;jettyHeight=7;" vertex="1" parent="1">
+          <mxGeometry x="742" y="78" width="234" height="80" as="geometry"/>
         </mxCell>
 
-        <!-- UML 2.5 Provided (Ball) + Required (Socket) Interface between Module 4 & Controller -->
+        <mxCell id="comp_base_ctrl" value="«component»&#xa;Baseline REST Controllers&#xa;(5 Controllers / 11 Endpoints)&#xa;Movie, Show, Theater, Ticket, User" style="shape=component;align=center;spacingLeft=14;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;jettyWidth=12;jettyHeight=7;" vertex="1" parent="1">
+          <mxGeometry x="996" y="78" width="268" height="80" as="geometry"/>
+        </mxCell>
+
+        <!-- UML 2.5 Ball-and-Socket Provided/Required Service Assemblies (clean open corridor y=194..228) -->
+        <mxCell id="iface_m1" value="" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="381" y="206" width="14" height="14" as="geometry"/>
+        </mxCell>
+        <mxCell id="iface_m1_lbl" value="MovieDiscoveryService" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=10;fontStyle=2;fillColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="399" y="202" width="132" height="20" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="iface_m2" value="" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="611" y="206" width="14" height="14" as="geometry"/>
+        </mxCell>
+        <mxCell id="iface_m2_lbl" value="HallOperationsService" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=10;fontStyle=2;fillColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="629" y="202" width="128" height="20" as="geometry"/>
+        </mxCell>
+
         <mxCell id="iface_m4" value="" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.6;" vertex="1" parent="1">
-          <mxGeometry x="668" y="186" width="14" height="14" as="geometry"/>
+          <mxGeometry x="852" y="206" width="14" height="14" as="geometry"/>
         </mxCell>
-        <mxCell id="iface_m4_lbl" value="BookingLifecycleService" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=10.5;fontStyle=2;fillColor=#FFFFFF;" vertex="1" parent="1">
-          <mxGeometry x="690" y="182" width="145" height="22" as="geometry"/>
-        </mxCell>
-
-        <!-- Layer 2: Spring IoC ApplicationContext & Module Components -->
-        <mxCell id="layer_ioc" value="Spring IoC ApplicationContext (Component Scanning, Constructor Injection &amp; Config)" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;fontFamily=Arial;fontSize=11.5;fontStyle=1;dashed=1;dashPattern=5 3;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;spacingLeft=8;spacingTop=5;" vertex="1" parent="1">
-          <mxGeometry x="40" y="210" width="1100" height="232" as="geometry"/>
+        <mxCell id="iface_m4_lbl" value="BookingLifecycleService" style="text;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=10;fontStyle=2;fillColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="870" y="202" width="138" height="20" as="geometry"/>
         </mxCell>
 
-        <mxCell id="comp_m1" value="«interface slot»&#xa;Module 1: Discovery&#xa;MovieDiscoveryService&#xa;(Pending: Abdul Hafiz)" style="shape=component;align=center;spacingLeft=14;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10.5;dashed=1;dashPattern=4 3;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;jettyWidth=12;jettyHeight=7;" vertex="1" parent="1">
-          <mxGeometry x="60" y="246" width="175" height="90" as="geometry"/>
+        <!-- Layer 2: Spring IoC ApplicationContext (concise left title stays cleanly left of x=388 lollipop stem) -->
+        <mxCell id="layer_ioc" value="Spring IoC ApplicationContext (DI &amp; ObjectProvider)" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;fontFamily=Arial;fontSize=11;fontStyle=1;dashed=1;dashPattern=5 3;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;spacingLeft=8;spacingTop=5;" vertex="1" parent="1">
+          <mxGeometry x="36" y="232" width="1248" height="320" as="geometry"/>
         </mxCell>
 
-        <mxCell id="comp_m2" value="«interface slot»&#xa;Module 2: Hall Ops&#xa;HallOperationsService&#xa;(Pending: Elysia Yung)" style="shape=component;align=center;spacingLeft=14;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10.5;dashed=1;dashPattern=4 3;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;jettyWidth=12;jettyHeight=7;" vertex="1" parent="1">
-          <mxGeometry x="250" y="246" width="175" height="90" as="geometry"/>
+        <!-- Module 1 Implemented Component with Package Tab -->
+        <mxCell id="comp_m1" value="«component» [IMPLEMENTED]&#xa;Module 1: Discovery (Abdul Hafiz)" style="shape=component;align=left;verticalAlign=top;spacingLeft=20;spacingTop=4;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10.5;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.6;jettyWidth=12;jettyHeight=7;" vertex="1" parent="1">
+          <mxGeometry x="52" y="274" width="234" height="156" as="geometry"/>
+        </mxCell>
+        <mxCell id="pkg_m1_c_tab" value="com.example.bookmyshow.module1" style="rounded=0;whiteSpace=wrap;html=1;align=left;fontFamily=Arial;fontSize=9;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;spacingLeft=4;" vertex="1" parent="1">
+          <mxGeometry x="72" y="314" width="192" height="18" as="geometry"/>
+        </mxCell>
+        <mxCell id="pkg_m1_c_body" value="+ MovieDiscoveryServiceImpl&#xa;+ Module1Clock&#xa;+ Module1DataInitializer&#xa;+ api.MovieDiscoveryService" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;fontFamily=Arial;fontSize=9.5;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;spacingLeft=6;spacingTop=5;" vertex="1" parent="1">
+          <mxGeometry x="72" y="332" width="204" height="86" as="geometry"/>
         </mxCell>
 
-        <mxCell id="comp_m3" value="«interface slot»&#xa;Module 3: Analytics&#xa;NotificationAnalyticsService&#xa;(Pending: Lim Qian Hui)" style="shape=component;align=center;spacingLeft=14;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10.5;dashed=1;dashPattern=4 3;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;jettyWidth=12;jettyHeight=7;" vertex="1" parent="1">
-          <mxGeometry x="440" y="246" width="185" height="90" as="geometry"/>
+        <!-- Module 2 Implemented Component with Package Tab -->
+        <mxCell id="comp_m2" value="«component» [IMPLEMENTED]&#xa;Module 2: Hall Ops (Elysia Yung)" style="shape=component;align=left;verticalAlign=top;spacingLeft=20;spacingTop=4;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10.5;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.6;jettyWidth=12;jettyHeight=7;" vertex="1" parent="1">
+          <mxGeometry x="302" y="274" width="248" height="156" as="geometry"/>
+        </mxCell>
+        <mxCell id="pkg_m2_c_tab" value="com.example.bookmyshow.module2" style="rounded=0;whiteSpace=wrap;html=1;align=left;fontFamily=Arial;fontSize=9;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;spacingLeft=4;" vertex="1" parent="1">
+          <mxGeometry x="322" y="314" width="196" height="18" as="geometry"/>
+        </mxCell>
+        <mxCell id="pkg_m2_c_body" value="+ HallOperationsServiceImpl&#xa;+ HallOperationsProperties (bms.hall.*)&#xa;+ Module2DataInitializer&#xa;+ api.HallOperationsService" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;fontFamily=Arial;fontSize=9.5;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;spacingLeft=6;spacingTop=5;" vertex="1" parent="1">
+          <mxGeometry x="322" y="332" width="218" height="86" as="geometry"/>
         </mxCell>
 
-        <!-- Implemented Module 4 Component -->
-        <mxCell id="comp_m4" value="«component» [IMPLEMENTED]&#xa;Module 4: BookingLifecycleServiceImpl&#xa;• SeatHoldExpiryScheduler (@Scheduled)&#xa;• QrCodeGenerator (Offline ZXing Core)&#xa;• BookingPolicyProperties (bms.booking.*)" style="shape=component;align=left;spacingLeft=22;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10.5;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=2;jettyWidth=14;jettyHeight=8;" vertex="1" parent="1">
-          <mxGeometry x="640" y="242" width="285" height="106" as="geometry"/>
+        <!-- Module 4 Implemented Component with Package Tab -->
+        <mxCell id="comp_m4" value="«component» [IMPLEMENTED]&#xa;Module 4: Booking (Niu Bingkun)" style="shape=component;align=left;verticalAlign=top;spacingLeft=20;spacingTop=4;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10.5;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=2;jettyWidth=12;jettyHeight=7;" vertex="1" parent="1">
+          <mxGeometry x="566" y="274" width="298" height="156" as="geometry"/>
+        </mxCell>
+        <mxCell id="pkg_m4_c_tab" value="com.example.bookmyshow.module4" style="rounded=0;whiteSpace=wrap;html=1;align=left;fontFamily=Arial;fontSize=9;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;spacingLeft=4;" vertex="1" parent="1">
+          <mxGeometry x="586" y="314" width="196" height="18" as="geometry"/>
+        </mxCell>
+        <mxCell id="pkg_m4_c_body" value="+ BookingLifecycleServiceImpl (ObjectProvider M1/M2/M3/M5)&#xa;+ SeatHoldExpiryScheduler (@Scheduled)&#xa;+ QrCodeGenerator (Offline ZXing Core 3.5.3)&#xa;+ BookingPolicyProperties (bms.booking.*) / DataInitializer" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;fontFamily=Arial;fontSize=9.5;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;spacingLeft=6;spacingTop=5;" vertex="1" parent="1">
+          <mxGeometry x="586" y="332" width="268" height="86" as="geometry"/>
         </mxCell>
 
-        <mxCell id="comp_m5" value="«interface slot»&#xa;Module 5: Auth/Loyalty&#xa;AuthLoyaltyService&#xa;(Pending: Sanchay)" style="shape=component;align=center;spacingLeft=14;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10.5;dashed=1;dashPattern=4 3;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;jettyWidth=12;jettyHeight=7;" vertex="1" parent="1">
-          <mxGeometry x="940" y="246" width="180" height="90" as="geometry"/>
+        <!-- Module 3 & Module 5 Planned Interface Slots -->
+        <mxCell id="comp_m3" value="«interface slot»&#xa;Module 3: Analytics&#xa;(Planned: Lim Qian Hui)" style="shape=component;align=left;verticalAlign=top;spacingLeft=18;spacingTop=4;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10;dashed=1;dashPattern=4 3;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;jettyWidth=11;jettyHeight=6;" vertex="1" parent="1">
+          <mxGeometry x="880" y="274" width="184" height="156" as="geometry"/>
+        </mxCell>
+        <mxCell id="pkg_m3_c_tab" value="...module3.api" style="rounded=0;whiteSpace=wrap;html=1;align=left;fontFamily=Arial;fontSize=9;fontStyle=1;dashed=1;dashPattern=4 3;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;spacingLeft=4;" vertex="1" parent="1">
+          <mxGeometry x="896" y="330" width="100" height="18" as="geometry"/>
+        </mxCell>
+        <mxCell id="pkg_m3_c_body" value="+ «interface»&#xa;  NotificationAnalyticsService&#xa;  (waitlist &amp; alert contract)" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;fontFamily=Arial;fontSize=9.5;dashed=1;dashPattern=4 3;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;spacingLeft=6;spacingTop=5;" vertex="1" parent="1">
+          <mxGeometry x="896" y="348" width="158" height="70" as="geometry"/>
         </mxCell>
 
-        <!-- Externalised Config (Left) + Open Corridor (Center) + Baseline Services (Far Right) -->
-        <mxCell id="comp_cfg" value="«artifact» application.properties / application-mysql.properties&#xa;(Hold TTL, Tiered Refund Policy, H2/MySQL Profiles)" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10.5;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;" vertex="1" parent="1">
-          <mxGeometry x="60" y="370" width="445" height="52" as="geometry"/>
+        <mxCell id="comp_m5" value="«interface slot»&#xa;Module 5: Auth/Loyalty&#xa;(Planned: Sanchay)" style="shape=component;align=left;verticalAlign=top;spacingLeft=18;spacingTop=4;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10;dashed=1;dashPattern=4 3;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;jettyWidth=11;jettyHeight=6;" vertex="1" parent="1">
+          <mxGeometry x="1080" y="274" width="184" height="156" as="geometry"/>
+        </mxCell>
+        <mxCell id="pkg_m5_c_tab" value="...module5.api" style="rounded=0;whiteSpace=wrap;html=1;align=left;fontFamily=Arial;fontSize=9;fontStyle=1;dashed=1;dashPattern=4 3;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;spacingLeft=4;" vertex="1" parent="1">
+          <mxGeometry x="1096" y="330" width="100" height="18" as="geometry"/>
+        </mxCell>
+        <mxCell id="pkg_m5_c_body" value="+ «interface»&#xa;  AuthLoyaltyService&#xa;  (RBAC &amp; loyalty contract)" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;fontFamily=Arial;fontSize=9.5;dashed=1;dashPattern=4 3;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;spacingLeft=6;spacingTop=5;" vertex="1" parent="1">
+          <mxGeometry x="1096" y="348" width="158" height="70" as="geometry"/>
         </mxCell>
 
-        <mxCell id="comp_base_svc" value="«component» Baseline Services &amp; DataInitializer&#xa;(TicketService, ShowService, TheaterServices, MovieService, UserService)" style="shape=component;align=center;spacingLeft=16;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;jettyWidth=12;jettyHeight=7;" vertex="1" parent="1">
-          <mxGeometry x="765" y="370" width="355" height="52" as="geometry"/>
+        <!-- Externalised Config Artifact + Baseline Services inside IoC Layer -->
+        <mxCell id="comp_cfg" value="«artifact» application.properties / application-mysql.properties&#xa;(bms.booking.* Hold TTL &amp; Refund Tiers | bms.hall.* Buffers &amp; Dynamic Pricing | H2/MySQL Profiles)" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.3;" vertex="1" parent="1">
+          <mxGeometry x="260" y="480" width="526" height="54" as="geometry"/>
         </mxCell>
 
-        <!-- Layer 3: Persistence & Simulated External Gateways -->
-        <mxCell id="layer_data" value="Persistence Layer (Spring Data JPA / Hibernate) &amp; Simulated External Gateways" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;fontFamily=Arial;fontSize=11.5;fontStyle=1;dashed=1;dashPattern=5 3;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;spacingLeft=8;spacingTop=5;" vertex="1" parent="1">
-          <mxGeometry x="40" y="476" width="1100" height="178" as="geometry"/>
+        <mxCell id="comp_base_svc" value="«component» Baseline Services (Services package)&#xa;+ TicketService  + ShowService  + TheaterServices  + MovieService  + UserService" style="shape=component;align=center;spacingLeft=16;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;jettyWidth=12;jettyHeight=7;" vertex="1" parent="1">
+          <mxGeometry x="862" y="480" width="402" height="54" as="geometry"/>
         </mxCell>
 
-        <mxCell id="comp_jpa" value="«component»&#xa;Spring Data JPA Repositories&#xa;• ShowSeatRepository (@Lock PESSIMISTIC_WRITE + @Version)&#xa;• SeatHold / PromoCode / Concession / BookingOrder Repos&#xa;• Baseline Repos (User, Movie, Theater, Show, Ticket)" style="shape=component;align=left;spacingLeft=22;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10.5;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;jettyWidth=14;jettyHeight=8;" vertex="1" parent="1">
-          <mxGeometry x="65" y="512" width="380" height="122" as="geometry"/>
+        <!-- Layer 3: Persistence, Shared Base Domain & Simulated External Gateways -->
+        <mxCell id="layer_data" value="Persistence Layer (Spring Data JPA / Hibernate), Shared Domain Entities &amp; Simulated External Gateways" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=center;fontFamily=Arial;fontSize=11;fontStyle=1;dashed=1;dashPattern=5 3;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;spacingTop=5;" vertex="1" parent="1">
+          <mxGeometry x="36" y="592" width="1248" height="222" as="geometry"/>
         </mxCell>
 
-        <mxCell id="comp_db" value="«database»&#xa;Embedded H2 (MODE=MySQL)&#xa;or Optional MySQL Profile&#xa;(show_seats.is_food_attached,&#xa;seat_holds, booking_orders)" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fontFamily=Arial;fontSize=10.5;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;" vertex="1" parent="1">
-          <mxGeometry x="505" y="508" width="235" height="126" as="geometry"/>
+        <mxCell id="comp_jpa" value="«component» Spring Data JPA Repositories&#xa;• M1: MovieProfile, Review, Watchlist, NowShowingAlert, CustomerBooking&#xa;• M2: HallShow, SeatBlock, ShowChangeLog, AffectedBooking&#xa;• M4: ShowSeat (@Lock PESSIMISTIC_WRITE + @Version), SeatHold,&#xa;  PromoCode, ConcessionItem, BookingOrder&#xa;• Baseline: User, Movie, Theater, Show, Ticket Repositories" style="shape=component;align=left;spacingLeft=22;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;jettyWidth=12;jettyHeight=7;" vertex="1" parent="1">
+          <mxGeometry x="52" y="636" width="446" height="156" as="geometry"/>
         </mxCell>
 
-        <mxCell id="comp_sandbox" value="«component»&#xa;Simulated Sandbox Gateways&#xa;• Payment Simulator (CARD / FPX / EWALLET)&#xa;• Deterministic Decline Hook (0000 / DECLINE)&#xa;• Offline ZXing QR Encoder (No External API)" style="shape=component;align=left;spacingLeft=22;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10.5;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;jettyWidth=14;jettyHeight=8;" vertex="1" parent="1">
-          <mxGeometry x="795" y="512" width="325" height="122" as="geometry"/>
+        <mxCell id="comp_db" value="«database»&#xa;Embedded H2 (MODE=MySQL)&#xa;or Optional MySQL Profile&#xa;• M1: movie_profiles, movie_reviews,&#xa;  watchlist_entries, now_showing_alerts&#xa;• M2: seat_blocks, show_change_logs&#xa;• M4 + Base: show_seats (is_food_attached),&#xa;  seat_holds, promo_codes,&#xa;  concession_items, booking_orders" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fontFamily=Arial;fontSize=9.5;fontStyle=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="556" y="630" width="320" height="166" as="geometry"/>
         </mxCell>
 
-        <!-- Clean Non-Crossing Connectors -->
-        <mxCell id="c_ui_ctrl" value="HTTP/JSON" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=10;labelBackgroundColor=#FFFFFF;edgeStyle=orthogonalEdgeStyle;" edge="1" parent="1" source="comp_ui" target="comp_m4_ctrl">
+        <mxCell id="comp_sandbox" value="«component»&#xa;Simulated Sandbox Gateways&#xa;• Payment Simulator (CARD / FPX / EWALLET)&#xa;• Deterministic Decline Hook (0000 / DECLINE)&#xa;• Offline ZXing Core 3.5.3 QR PNG Encoder&#xa;• No External Network Dependencies" style="shape=component;align=left;spacingLeft=22;whiteSpace=wrap;html=1;fontFamily=Arial;fontSize=10;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;jettyWidth=12;jettyHeight=7;" vertex="1" parent="1">
+          <mxGeometry x="926" y="636" width="338" height="156" as="geometry"/>
+        </mxCell>
+
+        <!-- CLEAN NON-CROSSING CONNECTORS -->
+        <!-- UI / Swagger -> M1 / M2 / M4 Controllers inside Presentation Layer (label on last edge so white mask never gets struck through) -->
+        <mxCell id="c_ui_m1" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.1;edgeStyle=orthogonalEdgeStyle;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.25;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="comp_ui" target="comp_m1_ctrl">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="167" y="164"/>
-              <mxPoint x="625" y="164"/>
+              <mxPoint x="158" y="176"/>
+              <mxPoint x="335" y="176"/>
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="c_sw_ctrl" value="OpenAPI" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Arial;fontSize=10;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="comp_swagger" target="comp_m4_ctrl">
+        <mxCell id="c_ui_m2" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.1;edgeStyle=orthogonalEdgeStyle;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.25;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="comp_ui" target="comp_m2_ctrl">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="158" y="176"/>
+              <mxPoint x="565" y="176"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c_ui_m4" value="HTTP/JSON" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Arial;fontSize=9.5;labelBackgroundColor=#FFFFFF;edgeStyle=orthogonalEdgeStyle;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.25;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="comp_ui" target="comp_m4_ctrl">
+          <mxGeometry x="-0.68" relative="1" as="geometry">
+            <mxPoint as="offset"/>
+            <Array as="points">
+              <mxPoint x="158" y="176"/>
+              <mxPoint x="800" y="176"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Ball-and-Socket Assemblies: jog cleanly BELOW IoC title at y=258 (title ends at y=250) -->
+        <mxCell id="c_m1c_if" style="endArrow=halfCircle;endSize=10;endFill=0;html=1;strokeColor=#000000;strokeWidth=1.5;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="comp_m1_ctrl" target="iface_m1">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
-        <mxCell id="c_ctrl_if" style="endArrow=halfCircle;endSize=11;endFill=0;html=1;strokeColor=#000000;strokeWidth=1.6;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="comp_m4_ctrl" target="iface_m4">
+        <mxCell id="c_if_m1" style="endArrow=none;html=1;strokeColor=#000000;strokeWidth=1.5;edgeStyle=orthogonalEdgeStyle;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="iface_m1" target="comp_m1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="388" y="258"/>
+              <mxPoint x="169" y="258"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="c_m2c_if" style="endArrow=halfCircle;endSize=10;endFill=0;html=1;strokeColor=#000000;strokeWidth=1.5;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="comp_m2_ctrl" target="iface_m2">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
-        <mxCell id="c_if_m4" style="endArrow=none;html=1;strokeColor=#000000;strokeWidth=1.6;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.123;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;" edge="1" parent="1" source="iface_m4" target="comp_m4">
+        <mxCell id="c_if_m2" style="endArrow=none;html=1;strokeColor=#000000;strokeWidth=1.5;edgeStyle=orthogonalEdgeStyle;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="iface_m2" target="comp_m2">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="618" y="258"/>
+              <mxPoint x="426" y="258"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="c_m4c_if" style="endArrow=halfCircle;endSize=10;endFill=0;html=1;strokeColor=#000000;strokeWidth=1.6;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="comp_m4_ctrl" target="iface_m4">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
-        <mxCell id="c_bctrl_bsvc" value="DI" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Arial;fontSize=10;labelBackgroundColor=#FFFFFF;edgeStyle=orthogonalEdgeStyle;" edge="1" parent="1" source="comp_base_ctrl" target="comp_base_svc">
+        <mxCell id="c_if_m4" style="endArrow=none;html=1;strokeColor=#000000;strokeWidth=1.6;edgeStyle=orthogonalEdgeStyle;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="iface_m4" target="comp_m4">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="1130" y="116"/>
-              <mxPoint x="1130" y="396"/>
+              <mxPoint x="859" y="258"/>
+              <mxPoint x="715" y="258"/>
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="c_cfg_m4" value="@ConfigurationProperties" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=10;labelBackgroundColor=#FFFFFF;edgeStyle=orthogonalEdgeStyle;entryX=0.12;entryY=1;entryDx=0;entryDy=0;entryPerimeter=0;" edge="1" parent="1" source="comp_cfg" target="comp_m4">
+
+        <!-- Baseline Controllers -> Baseline Services cleanly along far right gutter (x=1274) -->
+        <mxCell id="c_bctrl_bsvc" value="DI" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Arial;fontSize=9.5;labelBackgroundColor=#FFFFFF;edgeStyle=orthogonalEdgeStyle;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="comp_base_ctrl" target="comp_base_svc">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="674" y="396"/>
+              <mxPoint x="1276" y="118"/>
+              <mxPoint x="1276" y="507"/>
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="c_m4_jpa" value="JPA / @Transactional" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.5;fontFamily=Arial;fontSize=10;labelBackgroundColor=#FFFFFF;edgeStyle=orthogonalEdgeStyle;exitX=0.26;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;" edge="1" parent="1" source="comp_m4" target="comp_jpa">
-          <mxGeometry relative="1" as="geometry">
+
+        <!-- FIXED Dependency Direction: Components DEPEND ON application.properties (@ConfigurationProperties) -->
+        <mxCell id="c_m2_cfg" value="@ConfigurationProperties" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=9.5;labelBackgroundColor=#FFFFFF;edgeStyle=orthogonalEdgeStyle;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.315;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="comp_m2" target="comp_cfg">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="c_m4_cfg" value="@ConfigurationProperties" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.2;fontFamily=Arial;fontSize=9.5;labelBackgroundColor=#FFFFFF;edgeStyle=orthogonalEdgeStyle;exitX=0.36;exitY=1;exitDx=0;exitDy=0;entryX=0.785;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="comp_m4" target="comp_cfg">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+
+        <!-- Business Components -> JPA Repositories (routed cleanly at x=169, x=228, x=346 — all strictly LEFT of centered Persistence title x=385..935!) -->
+        <mxCell id="c_m1_jpa" value="JPA / @Transactional" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.4;fontFamily=Arial;fontSize=9.5;labelBackgroundColor=#FFFFFF;edgeStyle=orthogonalEdgeStyle;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.26;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="comp_m1" target="comp_jpa">
+          <mxGeometry x="-0.2" relative="1" as="geometry">
+            <mxPoint as="offset"/>
             <Array as="points">
-              <mxPoint x="714" y="458"/>
-              <mxPoint x="255" y="458"/>
+              <mxPoint x="169" y="572"/>
+              <mxPoint x="168" y="572"/>
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="c_m4_sbx" value="Sandbox Invoke" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.5;fontFamily=Arial;fontSize=10;labelBackgroundColor=#FFFFFF;edgeStyle=orthogonalEdgeStyle;exitX=0.37;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;" edge="1" parent="1" source="comp_m4" target="comp_sandbox">
+        <mxCell id="c_m2_jpa" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.3;edgeStyle=orthogonalEdgeStyle;exitX=0.16;exitY=1;exitDx=0;exitDy=0;entryX=0.395;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="comp_m2" target="comp_jpa">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="745" y="458"/>
-              <mxPoint x="957" y="458"/>
+              <mxPoint x="342" y="454"/>
+              <mxPoint x="228" y="454"/>
+              <mxPoint x="228" y="572"/>
             </Array>
           </mxGeometry>
         </mxCell>
+        <mxCell id="c_m4_jpa" value="JPA / @Lock(PESSIMISTIC_WRITE)" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.5;fontFamily=Arial;fontSize=9.5;labelBackgroundColor=#FFFFFF;edgeStyle=orthogonalEdgeStyle;exitX=0.79;exitY=1;exitDx=0;exitDy=0;entryX=0.66;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="comp_m4" target="comp_jpa">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="801" y="572"/>
+              <mxPoint x="346" y="572"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Module 4 -> Simulated Sandbox Gateways (non-crossing right corridor at x=840 -> y=572 -> x=1095) -->
+        <mxCell id="c_m4_sbx" value="Sandbox Payment &amp; Offline ZXing QR" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.5;fontFamily=Arial;fontSize=9.5;labelBackgroundColor=#FFFFFF;edgeStyle=orthogonalEdgeStyle;exitX=0.92;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="comp_m4" target="comp_sandbox">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="840" y="572"/>
+              <mxPoint x="1095" y="572"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- JPA Repositories -> Embedded H2 / MySQL Database -->
         <mxCell id="c_jpa_db" value="JDBC" style="endArrow=open;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.5;fontFamily=Arial;fontSize=10;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="comp_jpa" target="comp_db">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
