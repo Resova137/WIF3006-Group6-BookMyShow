@@ -40,6 +40,7 @@ class Module1DiscoveryIT {
 
     private static final int CUSTOMER = 1;
     private static final int CHILD = 3;
+    private static final int NEW_CUSTOMER = 999;
     private static final int DUNE = 1;
     private static final int INTERSTELLAR = 2;
     private static final int STAR_HARBOUR = 3;
@@ -276,13 +277,26 @@ class Module1DiscoveryIT {
 
     @Test
     void module4AsksTheRealModule1BeforeHoldingSeats() throws Exception {
-        assertError("USER_NOT_FOUND", () -> module1.checkAgeEligibility(999, DUNE));
+        assertError("USER_NOT_FOUND", () -> module1.checkAgeEligibility(0, DUNE));
         assertError("MOVIE_NOT_FOUND", () -> module1.checkAgeEligibility(CUSTOMER, 999));
 
         BookingLifecycleService module4 = service(BookingLifecycleService.class);
         sql("UPDATE movies SET age_rating = 'AGE_18' WHERE id = ?", INTERSTELLAR);
         assertError("AGE_NOT_ELIGIBLE", () -> module4.createSeatHold(CHILD, INTERSTELLAR_SHOW, List.of("1A"), 60L));
         assertEquals("ACTIVE", module4.createSeatHold(CHILD, 1, List.of("1A"), 60L).status(), "Dune is still P12");
+    }
+
+    /** Module 5 will register customers that Module 1 has never seen. They must still be able to book. */
+    @Test
+    void customerUnknownToModule1IsTreatedAsUnknownAge() throws Exception {
+        assertEquals("AGE_UNKNOWN", module1.checkAgeEligibility(NEW_CUSTOMER, DUNE).get("reasonCode"));
+        assertEquals("GUARDIAN_REQUIRED", module1.checkAgeEligibility(NEW_CUSTOMER, DUNE).get("decision"));
+        assertEquals("BLOCKED", module1.checkAgeEligibility(NEW_CUSTOMER, THE_QUIET_HOUSE).get("decision"));
+
+        book(NEW_CUSTOMER, INTERSTELLAR_SHOW, "1A");
+        setClock(6);
+        assertEquals(9.17, module1.submitVerifiedReview(NEW_CUSTOMER, INTERSTELLAR, 10, null).get("newRating"));
+        assertEquals("You watched 1 SCIFICTION movie(s)", module1.recommendMovies(NEW_CUSTOMER, 5).get(0).get("reason"));
     }
 
     // Helpers

@@ -426,12 +426,16 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
 
     // ---------------------------------------------------------------- Shared helpers
 
+    /**
+     * Accounts belong to Module 5, so a customer Module 1 has no age for is a customer of unknown age.
+     * Rejecting them would stop every newly registered customer from booking through Module 4.
+     */
     private Customer findCustomer(int userId) {
-        Customer customer = database.findCustomer(userId);
-        if (customer == null) {
+        if (userId < 1) {
             throw new IllegalArgumentException("USER_NOT_FOUND: User " + userId + " does not exist.");
         }
-        return customer;
+        Customer customer = database.findCustomer(userId);
+        return customer != null ? customer : new Customer(userId, null);
     }
 
     private Movie findMovie(int movieId) {

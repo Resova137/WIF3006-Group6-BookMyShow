@@ -63,7 +63,7 @@ final class Module1Database {
         return first(query(SELECT_MOVIE + "WHERE m.id = ?", Module1Database::toMovie, movieId));
     }
 
-    /** Returns null if there is no such customer. */
+    /** Returns null if Module 1 has no record of this customer. */
     Customer findCustomer(int userId) {
         return first(query("SELECT id, age FROM customers WHERE id = ?",
                 rs -> new Customer(rs.getInt("id"), rs.getObject("age", Integer.class)), userId));
