@@ -300,9 +300,11 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
     /**
      * Not @Transactional on purpose: each alert is saved on its own,
      * so one failed delivery cannot undo the others.
+     * An alert Module 3 could not deliver stays STORED and is tried again on the next run.
+     * Synchronized so none is sent twice.
      */
     @Override
-    public Map<String, Object> sendNowShowingAlerts(Integer staffUserId) {
+    public synchronized Map<String, Object> sendNowShowingAlerts(Integer staffUserId) {
         requireStaff(staffUserId);
         int sent = 0;
         int stored = 0;
@@ -317,24 +319,20 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
             if (view.status() != ReleaseStatus.NOW_SHOWING) {
                 continue;
             }
-            if (alertRepository.existsByUserIdAndMovieId(user.getId(), movie.getId())
+            NowShowingAlert alert = alertRepository.findByUserIdAndMovieId(user.getId(), movie.getId()).orElse(null);
+            if ((alert != null && alert.getStatus() == AlertStatus.SENT)
                     || checkAge(user.getAge(), view.ageRating()).decision() == AgeDecision.BLOCKED) {
                 skipped++;
                 continue;
             }
-
-            NowShowingAlert alert;
-            try {
-                alert = alertRepository.saveAndFlush(NowShowingAlert.builder()
+            if (alert == null) {
+                alert = alertRepository.save(NowShowingAlert.builder()
                         .userId(user.getId())
                         .movieId(movie.getId())
                         .message(movie.getMovieName() + " is now showing.")
                         .status(AlertStatus.STORED)
                         .createdAt(clock.now())
                         .build());
-            } catch (DataIntegrityViolationException ex) {
-                skipped++; // another check running at the same time got there first
-                continue;
             }
             if (deliver(alert)) {
                 alert.setStatus(AlertStatus.SENT);
