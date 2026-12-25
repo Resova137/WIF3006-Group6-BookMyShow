@@ -12,7 +12,7 @@ This repository contains Group 6's dual component-model implementation of **Book
 
 | Module | Owner (Matric No.) | GitHub | Branch | 5 Approved Non-CRUD Use Cases | Current Status |
 | --- | --- | --- | --- | --- | --- |
-| **Module 1** | Abdul Hafiz Bin Abdul Rahim (`22001157`) | `@Hbdvddndl` | `feature/module-1` | Multi-criteria search, verified reviews & weighted rating, recommendations, watchlist alerts, age-rating (`U/P12/16/18`) validation | **Spring Boot implemented & merged to `main` (PR #1, M1.1–M1.5, 21/21 tests)**; OSGi bundle `module1-discovery` (M1.1–M1.5, `m1:` Gogo commands, 19/19 Felix IT) |
+| **Module 1** | Abdul Hafiz Bin Abdul Rahim (`22001157`) | `@Hbdvddndl` | `feature/module-1` | Multi-criteria search, verified reviews & weighted rating, recommendations, watchlist alerts, age-rating (`U/P12/16/18`) validation | **Spring Boot implemented & merged to `main` (PR #1, M1.1–M1.5, 22/22 tests)**; OSGi bundle `module1-discovery` (M1.1–M1.5, `m1:` Gogo commands, 19/19 Felix IT) |
 | **Module 2** | Elysia Yung Shi Xi (`23004935`) | `@elysiayunggg` | `feature/module-2` | Showtime conflict & cleaning buffer, interactive seat map blocking, dynamic pricing, cancellation/rescheduling impact, hall utilisation | **Spring Boot (PR #2, M2.1–M2.5, demo page `/module2.html`, 30/30 tests) & OSGi bundle `module2-hall` (PR #5, M2.1–M2.5, `m2:` Gogo commands, 32/32 unit tests + 1/1 live M2+M4 Felix IT) merged to `main`** |
 | **Module 3** | Lim Qian Hui (`22091617`) | `@qianhui04` | `feature/module-3` | Pluggable simulated notification dispatcher, sold-out waitlist & auto-alert, box-office analytics, demand/cancellation trends, CSV/PDF export | **Spring Boot implemented & merged to `main` (PR #3, M3.1–M3.5, 24/24 tests)**; OSGi bundle `module3-analytics` pending |
 | **Module 4** | **Niu Bingkun (`22090512`, Leader)** | `@Resova137` | `main` | **M4.1** Timed seat hold & concurrency guard, **M4.2** Promo engine, **M4.3** Simulated checkout (`CARD/FPX/EWALLET`, optional `pointsToRedeem`) & offline ZXing QR, **M4.4** Tiered refund (`80%/50%/0%` or `100%` cinema-initiated) & seat release, **M4.5** F&B combo bundling (`ShowSeat.isFoodAttached`) | **Implemented & verified on `main` (Spring Boot + OSGi, 21/21 M4/cross-module/live M2 & M5 SB + 5/5 M4 Felix IT out of 6/6 total, incl. optional M3 hook)** |
@@ -62,7 +62,7 @@ Prerequisites: **JDK 17 or JDK 21** (Maven Wrapper `.\mvnw.cmd` / `./mvnw` downl
 ```powershell
 cd spring-boot
 
-# Run full automated test suite (161/161 tests: 6 upstream/context + 21 M1 + 30 M2 + 24 M3 + 21 M4/cross-module/live M2 & M5 + 59 M5; 0 skipped)
+# Run full automated test suite (162/162 tests: 6 upstream/context + 22 M1 + 30 M2 + 24 M3 + 21 M4/cross-module/live M2 & M5 + 59 M5; 0 skipped)
 .\mvnw.cmd clean test
 
 # Optional for live demos: bootstrap the first Module 5 ADMIN account via env vars
