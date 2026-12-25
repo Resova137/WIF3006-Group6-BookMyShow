@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.group6.bms.osgi</groupId>
+        <artifactId>bookmyshow-osgi-parent</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>module1-discovery</artifactId>
+    <packaging>bundle</packaging>
+    <name>BookMyShow OSGi Module 1 Discovery Bundle</name>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.group6.bms.osgi</groupId>
+            <artifactId>bookmyshow-api</artifactId>
+            <version>${project.version}</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.osgi</groupId>
+            <artifactId>osgi.core</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.osgi</groupId>
+            <artifactId>org.osgi.service.component.annotations</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.osgi</groupId>
+            <artifactId>org.osgi.service.cm</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>provided</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.felix</groupId>
+                <artifactId>maven-bundle-plugin</artifactId>
+                <extensions>true</extensions>
+                <configuration>
+                    <instructions>
+                        <Bundle-SymbolicName>com.group6.bms.osgi.module1-discovery</Bundle-SymbolicName>
+                        <Bundle-Name>BookMyShow Module 1 Movie Discovery Service (Abdul Hafiz)</Bundle-Name>
+                        <!-- Nothing is exported; other bundles reach Module 1 only through its service -->
+                        <Export-Package>!*</Export-Package>
+                        <Private-Package>com.group6.bms.module1.internal.*</Private-Package>
+                        <Import-Package>
+                            com.group6.bms.api.dto;version="[1.0,2)",
+                            com.group6.bms.api.module1;version="[1.0,2)",
+                            com.group6.bms.api.module3;version="[1.0,2)",
+                            com.group6.bms.api.module4;version="[1.0,2)",
+                            com.group6.bms.api.module5;version="[1.0,2)",
+                            org.h2.jdbcx,
+                            javax.sql,
+                            java.sql,
+                            *
+                        </Import-Package>
+                    </instructions>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

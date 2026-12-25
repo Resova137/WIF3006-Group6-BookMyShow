@@ -36,6 +36,12 @@
         <!-- Ensure build ordering so bundles are packaged before staging & failsafe IT -->
         <dependency>
             <groupId>com.group6.bms.osgi</groupId>
+            <artifactId>module1-discovery</artifactId>
+            <version>${project.version}</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.group6.bms.osgi</groupId>
             <artifactId>module2-hall</artifactId>
             <version>${project.version}</version>
             <scope>provided</scope>
@@ -159,6 +165,11 @@
                                 <artifactItem>
                                     <groupId>com.group6.bms.osgi</groupId>
                                     <artifactId>module2-hall</artifactId>
+                                    <version>${project.version}</version>
+                                </artifactItem>
+                                <artifactItem>
+                                    <groupId>com.group6.bms.osgi</groupId>
+                                    <artifactId>module1-discovery</artifactId>
                                     <version>${project.version}</version>
                                 </artifactItem>
                                 <artifactItem>

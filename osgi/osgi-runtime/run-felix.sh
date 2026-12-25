@@ -16,7 +16,7 @@ rm -rf felix-cache
 echo "Starting Apache Felix OSGi R8 Container..."
 echo "  Launcher : $MAIN_JAR"
 echo "  Bundles  : target/felix-dist/bundle"
-echo "  Commands : lb | bms:status | bms:shows | m2:help | m2:status | m2:seatmap 1 | stop <id> | start <id> | stop 0"
+echo "  Commands : lb | bms:status | bms:shows | m1:help | m2:help | m2:status | m2:seatmap 1 | stop <id> | start <id> | stop 0"
 echo ""
 
 exec java \

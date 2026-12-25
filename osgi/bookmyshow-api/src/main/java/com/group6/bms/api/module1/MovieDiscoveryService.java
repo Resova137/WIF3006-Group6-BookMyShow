@@ -33,4 +33,20 @@ public interface MovieDiscoveryService {
         }
         return eligible instanceof String s && Boolean.parseBoolean(s.trim());
     }
+
+    /**
+     * M1.1 Same search as {@link #searchMovies}, but also says which filters were relaxed.
+     * Returns {@code result} (OK or NO_MATCH), {@code relaxedFilters} and {@code movies}.
+     */
+    default Map<String, Object> searchAndRank(String genre, String language, Double minRating, String releaseStatus) {
+        throw new UnsupportedOperationException("searchAndRank is not implemented.");
+    }
+
+    /**
+     * M1.4 Alerts customers whose saved movies have started showing, once per movie.
+     * Returns how many alerts were {@code sent}, {@code stored} and {@code skipped}.
+     */
+    default Map<String, Object> sendNowShowingAlerts(Integer staffUserId) {
+        throw new UnsupportedOperationException("sendNowShowingAlerts is not implemented.");
+    }
 }
