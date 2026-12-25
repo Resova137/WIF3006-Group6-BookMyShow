@@ -34,6 +34,7 @@ import java.util.Map;
                 "osgi.command.function=unwatch",
                 "osgi.command.function=alerts",
                 "osgi.command.function=age",
+                "osgi.command.function=setage",
                 "osgi.command.function=clock"
         }
 )
@@ -65,6 +66,7 @@ public class MovieDiscoveryCommands {
                       m1:unwatch <userId> <movieId>
                       m1:alerts [staffUserId]                      send now-showing alerts
                 M1.5  m1:age <userId> <movieId>                    age rating check used by Module 4
+                      m1:setage <userId> <age>                     save a customer's age
                 Demo  m1:clock <hours>                             run Module 1's clock ahead (0 = real time)""");
     }
 
@@ -142,6 +144,15 @@ public class MovieDiscoveryCommands {
             Map<String, Object> r = module1.checkAgeEligibility(userId, movieId);
             System.out.printf("[M1.5 AGE CHECK] %s (%s) | Movie rated %s | %s%n",
                     r.get("decision"), r.get("reasonCode"), r.get("ageRating"), r.get("reason"));
+        });
+    }
+
+    /** Supporting: gives a customer an age, for example a newly registered one. */
+    public void setage(int userId, int age) {
+        run(() -> {
+            // The age setter is not in the shared API, so use this bundle's own class.
+            ((MovieDiscoveryServiceImpl) module1).setCustomerAge(userId, age);
+            System.out.println("[M1.5 PROFILE] Customer " + userId + " is now " + age + " years old.");
         });
     }
 

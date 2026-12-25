@@ -430,6 +430,15 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
                 "Movie is rated " + rating.label + "; customer age is " + age + ".");
     }
 
+    /** Supporting: saves a customer's age. Not in the shared API, so only this bundle's m1:setage command uses it. */
+    void setCustomerAge(int userId, int age) {
+        findCustomer(userId);
+        if (age < 0 || age > 120) {
+            throw new IllegalArgumentException("INVALID_AGE: age must be between 0 and 120.");
+        }
+        database.saveCustomerAge(userId, age);
+    }
+
     // ---------------------------------------------------------------- Shared helpers
 
     /**

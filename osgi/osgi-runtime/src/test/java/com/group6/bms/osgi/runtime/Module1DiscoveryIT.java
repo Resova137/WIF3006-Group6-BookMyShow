@@ -311,6 +311,21 @@ class Module1DiscoveryIT {
         assertEquals("You watched 1 SCIFICTION movie(s)", module1.recommendMovies(NEW_CUSTOMER, 5).get(0).get("reason"));
     }
 
+    @Test
+    void customerAgeCanBeSetAndIsUsedByTheAgeCheck() throws Exception {
+        Object commands = commands("m1");
+        var setAge = commands.getClass().getMethod("setage", int.class, int.class);
+        setAge.invoke(commands, NEW_CUSTOMER, 30);
+        assertEquals("ALLOWED", module1.checkAgeEligibility(NEW_CUSTOMER, THE_QUIET_HOUSE).get("decision"));
+        setAge.invoke(commands, NEW_CUSTOMER, 15);
+        assertEquals("UNDER_MINIMUM_AGE", module1.checkAgeEligibility(NEW_CUSTOMER, THE_QUIET_HOUSE).get("reasonCode"));
+
+        setAge.invoke(commands, NEW_CUSTOMER, 121); // refused, so the age stays 15
+        setAge.invoke(commands, 0, 30);
+        assertEquals("UNDER_MINIMUM_AGE", module1.checkAgeEligibility(NEW_CUSTOMER, THE_QUIET_HOUSE).get("reasonCode"));
+        assertError("USER_NOT_FOUND", () -> module1.checkAgeEligibility(0, DUNE));
+    }
+
     // Modules 1, 2 and 4 together
 
     @Test

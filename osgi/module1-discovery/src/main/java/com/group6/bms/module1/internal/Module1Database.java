@@ -69,6 +69,10 @@ final class Module1Database {
                 rs -> new Customer(rs.getInt("id"), rs.getObject("age", Integer.class)), userId));
     }
 
+    void saveCustomerAge(int userId, int age) {
+        update("MERGE INTO customers KEY (id) VALUES (?, ?)", userId, age);
+    }
+
     private static Movie toMovie(ResultSet rs) throws SQLException {
         String ageRating = rs.getString("age_rating");
         return new Movie(
