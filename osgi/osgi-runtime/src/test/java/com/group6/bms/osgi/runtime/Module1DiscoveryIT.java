@@ -73,7 +73,10 @@ class Module1DiscoveryIT {
         List<Bundle> bundles = new ArrayList<>();
         try (var jars = Files.list(Path.of(System.getProperty("felix.bundle.dir", "target/felix-dist/bundle")))) {
             for (Path jar : jars.sorted().toList()) {
-                bundles.add(ctx.installBundle(jar.toUri().toString()));
+                // Left out so these tests still pass once the real Modules 3 and 5 are added; the tests use stand-ins.
+                if (!jar.getFileName().toString().matches("module[35]-.*")) {
+                    bundles.add(ctx.installBundle(jar.toUri().toString()));
+                }
             }
         }
         for (Bundle bundle : bundles) {
