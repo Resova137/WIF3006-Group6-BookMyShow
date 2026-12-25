@@ -288,8 +288,9 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
 
     // ---------------------------------------------------------------- M1.4 Send now-showing alerts
 
+    /** An alert Module 3 could not deliver stays STORED and is tried again on the next run. Synchronized so none is sent twice. */
     @Override
-    public Map<String, Object> sendNowShowingAlerts(Integer staffUserId) {
+    public synchronized Map<String, Object> sendNowShowingAlerts(Integer staffUserId) {
         requireStaff(staffUserId);
         int sent = 0;
         int stored = 0;
@@ -301,11 +302,13 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
                 continue;
             }
             String message = movie.name() + " is now showing.";
-            // Saved as STORED first. addAlert returns false if this customer was already alerted for this movie.
             if (checkAge(customer.age(), movie.ageRating()).decision() == AgeDecision.BLOCKED
-                    || !database.addAlert(customer.id(), movie.id(), message, clock.now())) {
+                    || database.isAlertSent(customer.id(), movie.id())) {
                 skipped++;
-            } else if (deliver(customer.id(), message)) {
+                continue;
+            }
+            database.addAlert(customer.id(), movie.id(), message, clock.now()); // does nothing if it is already stored
+            if (deliver(customer.id(), message)) {
                 database.markAlertSent(customer.id(), movie.id());
                 sent++;
             } else {

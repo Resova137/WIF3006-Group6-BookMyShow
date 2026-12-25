@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.ServiceLoader;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -230,19 +231,30 @@ class Module1DiscoveryIT {
     }
 
     @Test
-    void tcM112_alertIsStoredWhenModule3IsMissingOrFails() throws Exception {
+    void tcM112_alertIsStoredWhenModule3IsMissingOrFailsAndSentLater() throws Exception {
         module1.manageWatchlist(CUSTOMER, COMET_RIDERS, true);
         setClock(6);
         assertAlerts(0, 1, 0);
 
+        AtomicInteger delivered = new AtomicInteger();
+        AtomicBoolean down = new AtomicBoolean(true);
         ctx.registerService(NotificationAnalyticsService.class, standIn(NotificationAnalyticsService.class, () -> {
-            throw new IllegalStateException("Module 3 is down");
+            if (down.get()) {
+                throw new IllegalStateException("Module 3 is down");
+            }
+            delivered.incrementAndGet();
+            return Map.of();
         }), null);
         module1.manageWatchlist(2, COMET_RIDERS, true); // already showing, so nothing to wait for
         setClock(0);
         module1.manageWatchlist(CHILD, COMET_RIDERS, true);
         setClock(6);
-        assertAlerts(0, 1, 1);
+        assertAlerts(0, 2, 0); // customer 1's stored alert is tried again, plus the child's new one
+
+        down.set(false);
+        assertAlerts(2, 0, 0);
+        assertAlerts(0, 0, 2);
+        assertEquals(2, delivered.get());
     }
 
     @Test

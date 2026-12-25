@@ -116,9 +116,13 @@ final class Module1Database {
         return update("DELETE FROM watchlist WHERE user_id = ? AND movie_id = ?", userId, movieId) == 1;
     }
 
-    /** Returns false if the customer was already alerted for this movie. */
-    boolean addAlert(int userId, int movieId, String message, LocalDateTime createdAt) {
-        return update("INSERT INTO alerts VALUES (?, ?, ?, 'STORED', ?)", userId, movieId, message, createdAt) == 1;
+    boolean isAlertSent(int userId, int movieId) {
+        return !query("SELECT 1 FROM alerts WHERE user_id = ? AND movie_id = ? AND status = 'SENT'", rs -> 1, userId, movieId).isEmpty();
+    }
+
+    /** Saves the alert as STORED. Does nothing if this customer already has one for this movie. */
+    void addAlert(int userId, int movieId, String message, LocalDateTime createdAt) {
+        update("INSERT INTO alerts VALUES (?, ?, ?, 'STORED', ?)", userId, movieId, message, createdAt);
     }
 
     void markAlertSent(int userId, int movieId) {
