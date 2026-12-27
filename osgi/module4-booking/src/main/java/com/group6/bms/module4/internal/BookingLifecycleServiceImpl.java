@@ -6,6 +6,7 @@ import com.group6.bms.api.module2.HallOperationsService;
 import com.group6.bms.api.module3.NotificationAnalyticsService;
 import com.group6.bms.api.module4.BookingLifecycleService;
 import com.group6.bms.api.module5.AuthLoyaltyService;
+import com.group6.bms.api.module5.CheckoutRedemptionService;
 import org.h2.jdbcx.JdbcDataSource;
 import org.osgi.service.component.annotations.*;
 
@@ -561,6 +562,8 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
             throw new IllegalArgumentException("INVALID_PAYMENT_METHOD: Supported sandbox methods are CARD, FPX, EWALLET.");
         }
 
+        // Identifies this attempt in Module 5, so only its own points can ever be confirmed or given back.
+        String redemptionReference = holdToken + "-" + UUID.randomUUID();
         CheckoutReceipt receipt;
         bookingLock.lock();
         try (Connection conn = dataSource.getConnection()) {
@@ -569,6 +572,7 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
             expireStaleHoldsInternal(conn, now);
 
             conn.setAutoCommit(false);
+            Runnable undoRedemption = null; // set once Module 5 may have taken the points
             try {
                 SeatHoldDto hold = loadHold(conn, holdToken);
                 if (!"ACTIVE".equals(hold.status()) || !hold.expiresAt().isAfter(now)) {
@@ -688,9 +692,18 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                     }
                     // Parity with Spring Boot: reject redemptions whose discount exceeds the payable amount
                     // so Module 4 rolls back its local JDBC transaction and keeps the hold ACTIVE.
-                    // Note: OSGi bundles use separate persistence stores without JTA/XA; if a future OSGi M5 bundle
-                    // commits inside redeemPointsForDiscount, rolling back M4's JDBC connection does not undo M5's DB.
-                    BigDecimal redeemed = m5.redeemPointsForDiscount(hold.userId(), pointsToRedeem);
+                    // Note: OSGi bundles use separate persistence stores without JTA/XA, so rolling back here does not undo
+                    // Module 5. It keeps the points PENDING until we confirm (after commit) or reverse them (catch block).
+                    BigDecimal redeemed;
+                    if (m5 instanceof CheckoutRedemptionService redemptions) {
+                        // Set before the call: if it fails after Module 5 saved, the points still come back.
+                        undoRedemption = () -> returnRedeemedPoints(redemptions, hold.userId(), redemptionReference);
+                        redeemed = redemptions.redeemForCheckout(hold.userId(), pointsToRedeem, holdToken, redemptionReference);
+                    } else {
+                        redeemed = m5.redeemPointsForDiscount(hold.userId(), pointsToRedeem);
+                        undoRedemption = () -> System.err.println("[OSGi Module 4] Checkout failed for hold " + holdToken
+                                + " and this Module 5 provider cannot return the " + pointsToRedeem + " redeemed points.");
+                    }
                     if (redeemed == null) {
                         redeemed = BigDecimal.ZERO;
                     }
@@ -779,6 +792,9 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                         appliedPromo, discount, appliedPointsRedeemed, loyaltyDiscount, totalPaid,
                         method, paymentRef, SANDBOX_NOTICE, qrPayload, "CONFIRMED");
             } catch (Exception ex) {
+                if (undoRedemption != null) {
+                    undoRedemption.run();
+                }
                 conn.rollback();
                 if (ex instanceof RuntimeException re) throw re;
                 throw new IllegalStateException("OSGi checkout failed", ex);
@@ -787,6 +803,10 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
             throw new IllegalStateException("Database error during checkout", ex);
         } finally {
             bookingLock.unlock();
+        }
+
+        if (receipt.pointsRedeemed() > 0) {
+            confirmRedeemedPoints(redemptionReference, receipt.bookingReference());
         }
 
         // Rule 2 & Link 3b: Accrue loyalty points strictly AFTER DB commit and lock release; never undo saved booking.
@@ -803,6 +823,34 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                     + receipt.bookingReference() + " remains CONFIRMED): " + ex.getMessage());
         }
         return receipt;
+    }
+
+    /** Undoes a Module 5 deduction after a failed checkout. Never throws, so the customer still sees the original error. */
+    private void returnRedeemedPoints(CheckoutRedemptionService usedForRedeeming, int userId, String redemptionReference) {
+        // Module 5 may have restarted during the checkout, so prefer the service that is bound now.
+        CheckoutRedemptionService redemptions = this.authLoyalty instanceof CheckoutRedemptionService current
+                ? current : usedForRedeeming;
+        try {
+            if (redemptions.reverseCheckoutRedemption(userId, redemptionReference)) {
+                System.out.println("[OSGi Module 4] Checkout failed; Module 5 returned the redeemed points to userId=" + userId
+                        + " (" + redemptionReference + ")");
+            }
+        } catch (RuntimeException ex) {
+            System.err.println("[OSGi Module 4] Checkout failed and the points of userId=" + userId + " could not be returned now ("
+                    + redemptionReference + "); Module 5 settles them when it restarts: " + ex.getMessage());
+        }
+    }
+
+    /** Tells Module 5 the booking is saved. A failure never undoes the booking; Module 5 then settles it when it restarts. */
+    private void confirmRedeemedPoints(String redemptionReference, String bookingReference) {
+        try {
+            if (this.authLoyalty instanceof CheckoutRedemptionService redemptions) {
+                redemptions.confirmCheckoutRedemption(redemptionReference);
+            }
+        } catch (RuntimeException ex) {
+            System.err.println("[OSGi Module 4] Post-commit redemption confirmation failed (booking " + bookingReference
+                    + " remains CONFIRMED): " + ex.getMessage());
+        }
     }
 
     @Override

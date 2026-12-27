@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Module 5: User Authentication, RBAC and Loyalty Membership — Sanchay A/L Ravindran (24004588) -->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.group6.bms.osgi</groupId>
+        <artifactId>bookmyshow-osgi-parent</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>module5-auth-loyalty</artifactId>
+    <packaging>bundle</packaging>
+    <name>BookMyShow OSGi Module 5 Auth, RBAC and Loyalty Bundle</name>
+
+    <properties>
+        <jbcrypt.version>0.4</jbcrypt.version>
+        <nimbus.version>9.37.4</nimbus.version>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.group6.bms.osgi</groupId>
+            <artifactId>bookmyshow-api</artifactId>
+            <version>${project.version}</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.osgi</groupId>
+            <artifactId>osgi.core</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.osgi</groupId>
+            <artifactId>org.osgi.service.component.annotations</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <!-- Plain Java libraries embedded inside this bundle (Embed-Dependency below); no other bundle sees them -->
+        <dependency>
+            <groupId>org.mindrot</groupId>
+            <artifactId>jbcrypt</artifactId>
+            <version>${jbcrypt.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.nimbusds</groupId>
+            <artifactId>nimbus-jose-jwt</artifactId>
+            <version>${nimbus.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.felix</groupId>
+                <artifactId>maven-bundle-plugin</artifactId>
+                <extensions>true</extensions>
+                <configuration>
+                    <instructions>
+                        <Bundle-SymbolicName>com.group6.bms.osgi.module5-auth-loyalty</Bundle-SymbolicName>
+                        <Bundle-Name>BookMyShow Module 5 Auth, RBAC and Loyalty Service (Sanchay Ravindran)</Bundle-Name>
+                        <!-- Same rule as Modules 2 and 4: export nothing; other bundles only see the registered services -->
+                        <Export-Package>!*</Export-Package>
+                        <Private-Package>com.group6.bms.module5.internal.*</Private-Package>
+                        <Embed-Dependency>jbcrypt,nimbus-jose-jwt</Embed-Dependency>
+                        <!-- Nimbus only needs these packages for algorithms Module 5 does not use (it signs with HS256) -->
+                        <Import-Package>
+                            com.group6.bms.api.dto;version="[1.0,2)",
+                            com.group6.bms.api.module4;version="[1.0,2)",
+                            com.group6.bms.api.module5;version="[1.0,2)",
+                            org.h2.jdbcx,
+                            javax.sql,
+                            java.sql,
+                            !com.google.*,
+                            !org.bouncycastle.*,
+                            !net.jcip.*,
+                            !sun.misc,
+                            *
+                        </Import-Package>
+                    </instructions>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+</project>

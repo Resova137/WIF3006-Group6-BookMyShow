@@ -82,6 +82,8 @@ class FelixContainerIT {
                 "org.osgi.service.cm;version=\"1.6.1\"");
         // Disable interactive Gogo shell prompt inside automated CI tests so stdin does not block
         config.put("gosh.args", "--nointeractive");
+        // Module 5 keeps its data in files; a new folder per test keeps tests independent
+        config.put("bms.module5.data.dir", storageDir.resolve("module5-data").toString());
 
         framework = factory.newFramework(config);
         framework.start();
@@ -123,9 +125,9 @@ class FelixContainerIT {
 
     @Test
     void allBundlesAreActiveAndManifestEncapsulationIsStrict() throws Exception {
-        // 1. Assert EVERY bundle in Felix reached Bundle.ACTIVE (System Bundle 0 + 13 deployed bundles = 14 total, incl. Module 2 module2-hall)
+        // 1. Assert EVERY bundle in Felix reached Bundle.ACTIVE (System Bundle 0 + 14 deployed bundles = 15 total, incl. module2-hall and module5-auth-loyalty)
         Bundle[] bundles = ctx.getBundles();
-        assertEquals(14, bundles.length, "Expected System Bundle 0 + 13 deployed runtime/Group 6 bundles = 14 total");
+        assertEquals(15, bundles.length, "Expected System Bundle 0 + 14 deployed runtime/Group 6 bundles = 15 total");
         for (Bundle b : bundles) {
             assertEquals(Bundle.ACTIVE, b.getState(),
                     "Bundle failed to activate: " + b.getSymbolicName() + " (state=" + b.getState() + ")");
@@ -429,6 +431,7 @@ class FelixContainerIT {
 
     @Test
     void standaloneFallbackAndCinemaInitiatedFullRefundWorkWithoutPeerBundles() throws Exception {
+        stopModule5Bundle();
         withModule2Stopped(() -> {
         BookingLifecycleService svc = awaitService(BookingLifecycleService.class, 5000);
         assertNotNull(svc, "BookingLifecycleService must be active even when M1/M2/M3/M5 are absent");
@@ -485,6 +488,7 @@ class FelixContainerIT {
 
     @Test
     void dynamicCrossModuleServiceBindingHandlesAgeBlockedSeatsPricingLoyaltyAndPostCommitFailures() throws Exception {
+        stopModule5Bundle();
         withModule2Stopped(() -> {
         BookingLifecycleService svc = awaitService(BookingLifecycleService.class, 5000);
         assertNotNull(svc);
@@ -803,6 +807,7 @@ class FelixContainerIT {
 
     @Test
     void module2HallBundleWorksLiveWithModule4InsideOsgi() throws Exception {
+        stopModule5Bundle(); // with Module 5 running, Module 2 asks for a staff user id (tested in Module5AuthLoyaltyIT)
         // 1. Bundle is ACTIVE and strictly encapsulated (exports nothing, implementation is private)
         Bundle m2Bundle = findBundle("com.group6.bms.osgi.module2-hall");
         assertNotNull(m2Bundle, "module2-hall must be deployed");
@@ -966,6 +971,12 @@ class FelixContainerIT {
         } finally {
             restoreModule2Bundle();
         }
+    }
+
+    /** These tests check Module 4 and 2 without Module 5, or with their own Module 5 stub, so the real bundle is stopped. */
+    private void stopModule5Bundle() throws Exception {
+        findBundle("com.group6.bms.osgi.module5-auth-loyalty").stop();
+        assertNull(ctx.getServiceReference(AuthLoyaltyService.class), "AuthLoyaltyService must be gone once module5-auth-loyalty stops");
     }
 
     private void restoreModule2Bundle() throws Exception {
