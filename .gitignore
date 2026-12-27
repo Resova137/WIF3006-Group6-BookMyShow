@@ -9,6 +9,9 @@
 felix-cache/
 **/felix-cache/
 
+# Module 5 OSGi database (accounts, password hashes, loyalty points)
+**/bms-data/
+
 # IDE files
 .idea/
 *.iml

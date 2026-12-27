@@ -48,6 +48,12 @@
         </dependency>
         <dependency>
             <groupId>com.group6.bms.osgi</groupId>
+            <artifactId>module5-auth-loyalty</artifactId>
+            <version>${project.version}</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.group6.bms.osgi</groupId>
             <artifactId>demo-cli</artifactId>
             <version>${project.version}</version>
             <scope>provided</scope>
@@ -164,6 +170,12 @@
                                 <artifactItem>
                                     <groupId>com.group6.bms.osgi</groupId>
                                     <artifactId>module4-booking</artifactId>
+                                    <version>${project.version}</version>
+                                </artifactItem>
+                                <!-- Module 5 Auth, RBAC and Loyalty bundle (Sanchay A/L Ravindran) -->
+                                <artifactItem>
+                                    <groupId>com.group6.bms.osgi</groupId>
+                                    <artifactId>module5-auth-loyalty</artifactId>
                                     <version>${project.version}</version>
                                 </artifactItem>
                                 <artifactItem>

@@ -13,6 +13,8 @@ $mainJar = if (Test-Path $libDir) {
 }
 $bundleDir = Join-Path $distDir "bundle"
 $cacheDir = Join-Path $scriptDir "felix-cache"
+# Module 5 accounts and points are kept here between runs (not part of the cache that is cleaned below)
+$dataDir = if ($env:BMS_MODULE5_DATA_DIR) { $env:BMS_MODULE5_DATA_DIR } else { Join-Path $scriptDir "bms-data" }
 
 if (-not $mainJar) {
     Write-Error "Felix distribution not built yet. Run '.\mvnw.cmd package -DskipTests' inside osgi/ first."
@@ -26,7 +28,7 @@ if ($CleanCache -and (Test-Path $cacheDir)) {
 Write-Host "Starting Apache Felix OSGi R8 Container..." -ForegroundColor Cyan
 Write-Host "  Launcher : $($mainJar.FullName)"
 Write-Host "  Bundles  : $bundleDir"
-Write-Host "  Commands : lb | bms:status | bms:shows | bms:demo | bms:reconfig 45 90 60 | m2:help | m2:status | m2:seatmap 1 | stop <id> | start <id> | stop 0"
+Write-Host "  Commands : lb | bms:status | bms:shows | bms:demo | bms:reconfig 45 90 60 | m2:help | m2:status | m2:seatmap 1 | m5:help | m5:status | stop <id> | start <id> | stop 0"
 Write-Host ""
 
 & java `
@@ -34,5 +36,6 @@ Write-Host ""
     "-Dfelix.auto.deploy.dir=$bundleDir" `
     "-Dfelix.auto.deploy.action=install,start" `
     "-Dorg.osgi.framework.storage=$cacheDir" `
+    "-Dbms.module5.data.dir=$dataDir" `
     "-Dorg.osgi.framework.storage.clean=onFirstInit" `
     -jar $mainJar.FullName
