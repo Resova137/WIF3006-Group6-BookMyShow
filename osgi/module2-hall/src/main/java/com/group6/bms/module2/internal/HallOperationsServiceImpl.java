@@ -1036,6 +1036,9 @@ public class HallOperationsServiceImpl implements HallOperationsService, HallAdm
             writeLock.unlock();
         }
         System.out.println("[OSGi Module 2] Show " + showId + " moved from " + show.start() + " to " + newStart);
+        // Module 4 keeps its own copy of the show time (used for its refund tiers), so ask it to update that too.
+        // Called after our lock is released, like every other call to Module 4, to keep the lock order one-way.
+        boolean module4Updated = "M4".equals(show.source()) && syncTimeToModule4(showId, newStart);
 
         List<CheckoutReceipt> affected = confirmedBookings(showId);
         int[] alerts = notifyCustomers(affected, "SHOW_RESCHEDULED", "Your booking for " + show.movieName()
@@ -1047,11 +1050,29 @@ public class HallOperationsServiceImpl implements HallOperationsService, HallAdm
         m.put("refundFailures", List.of());
         m.put("message", "Show moved to " + newStart + ". " + affected.size()
                 + " booking(s) keep their seats and have been alerted.");
-        if ("M4".equals(show.source())) {
-            // Known limitation (same as Spring Boot): Module 4's own records keep the old show time
-            m.put("note", "Module 4 keeps its own copy of the show time; Module 2's schedule and pricing use the new time.");
+        m.put("module4TimeUpdated", module4Updated);
+        if ("M4".equals(show.source()) && !module4Updated) {
+            m.put("note", "Module 4 could not be updated, so its own copy of the show time is unchanged; "
+                    + "Module 2's schedule and pricing use the new time.");
         }
         return m;
+    }
+
+    /**
+     * Asks Module 4 to store a rescheduled show's new start time, so its show list and refund tiers use it.
+     * Returns false if Module 4 is not running, does not know the show or the call fails; the reschedule itself stands.
+     */
+    private boolean syncTimeToModule4(int showId, LocalDateTime newStart) {
+        BookingLifecycleService m4 = this.bookingService;
+        if (m4 == null) {
+            return false;
+        }
+        try {
+            return m4.updateShowDateTime(showId, newStart);
+        } catch (RuntimeException ex) {
+            System.err.println("[OSGi Module 2] Could not update Module 4's show time: " + ex.getMessage());
+            return false;
+        }
     }
 
     /** M2.4 Cancellation and rescheduling history for a show, newest first. */
