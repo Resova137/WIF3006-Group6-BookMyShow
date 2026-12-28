@@ -29,6 +29,7 @@ import java.sql.PreparedStatement;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -798,6 +799,144 @@ class FelixContainerIT {
                 () -> svc.checkout(fallbackHold.holdToken(), "CARD", "VISA-4242", null, Map.of(), 100));
         assertTrue(afterUnbind.getMessage().contains("LOYALTY_SERVICE_UNAVAILABLE"));
         svc.releaseSeatHold(fallbackHold.holdToken());
+        });
+    }
+
+    @Test
+    void showMetadataBookingTimestampsAndShowRescheduleSyncWorkInsideOsgi() throws Exception {
+        stopModule5Bundle();
+        withModule2Stopped(() -> {
+            BookingLifecycleService svc = awaitService(BookingLifecycleService.class, 5000);
+            assertNotNull(svc, "BookingLifecycleService must be registered in OSGi Service Registry");
+
+            // 1. Verify ShowInfo exposes movieId & theaterId on all seeded shows
+            List<ShowInfo> shows = svc.listShows();
+            assertEquals(3, shows.size());
+            ShowInfo show1 = shows.stream().filter(s -> s.showId() == 1).findFirst().orElseThrow();
+            ShowInfo show2 = shows.stream().filter(s -> s.showId() == 2).findFirst().orElseThrow();
+            ShowInfo show3 = shows.stream().filter(s -> s.showId() == 3).findFirst().orElseThrow();
+            assertEquals(1, show1.movieId());
+            assertEquals(1, show1.theaterId());
+            assertEquals(1, show2.movieId());
+            assertEquals(1, show2.theaterId());
+            assertEquals(2, show3.movieId());
+            assertEquals(1, show3.theaterId());
+
+            // 2. Verify backward-compatible DTO constructors inside Felix runtime
+            ShowInfo legacyShow = new ShowInfo(99, "Legacy Movie", "Legacy Hall", show1.showDateTime(), 12L, List.of());
+            assertEquals(0, legacyShow.movieId());
+            assertEquals(0, legacyShow.theaterId());
+
+            CheckoutReceipt legacy18 = new CheckoutReceipt(
+                    "BMS-L18", "HOLD-L18", 1, 1, "Dune: Part Two", List.of("1A"),
+                    new BigDecimal("18.00"), "None", new BigDecimal("0.00"), false, null, new BigDecimal("0.00"),
+                    new BigDecimal("18.00"), "CARD", "SIM-L18", "SANDBOX", "QR", "CONFIRMED");
+            assertNull(legacy18.createdAt());
+            assertNull(legacy18.cancelledAt());
+
+            CheckoutReceipt legacy20 = new CheckoutReceipt(
+                    "BMS-L20", "HOLD-L20", 1, 1, "Dune: Part Two", List.of("1A"),
+                    new BigDecimal("18.00"), "None", new BigDecimal("0.00"), false, null, new BigDecimal("0.00"),
+                    0, new BigDecimal("0.00"),
+                    new BigDecimal("18.00"), "CARD", "SIM-L20", "SANDBOX", "QR", "CONFIRMED");
+            assertNull(legacy20.createdAt());
+            assertNull(legacy20.cancelledAt());
+
+            CancelReceipt legacy11 = new CancelReceipt(
+                    "BMS-C11", "CANCELLED", 48L, ">=24h", 80, false,
+                    new BigDecimal("18.00"), new BigDecimal("14.40"), "REF-11", List.of("1A"), true);
+            assertNull(legacy11.cancelledAt());
+
+            // 3. Checkout populates createdAt (non-null) and cancelledAt (null) in both receipt and listBookings()
+            LocalDateTime beforeCheckout = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS).minusSeconds(1);
+            SeatHoldDto hold1 = svc.createSeatHold(1, 1, List.of("1A"), 60L);
+            CheckoutReceipt receipt1 = svc.checkout(hold1.holdToken(), "CARD", "VISA-4242", null, Map.of(), 0);
+            LocalDateTime afterCheckout = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS).plusSeconds(1);
+
+            assertNotNull(receipt1.createdAt());
+            assertFalse(receipt1.createdAt().isBefore(beforeCheckout));
+            assertFalse(receipt1.createdAt().isAfter(afterCheckout));
+            assertNull(receipt1.cancelledAt());
+
+            CheckoutReceipt listedBeforeCancel = svc.listBookings().stream()
+                    .filter(b -> b.bookingReference().equals(receipt1.bookingReference()))
+                    .findFirst().orElseThrow();
+            assertEquals(receipt1.createdAt(), listedBeforeCancel.createdAt());
+            assertNull(listedBeforeCancel.cancelledAt());
+
+            // 4. updateShowDateTime validation & missing-show handling
+            IllegalArgumentException nullEx = assertThrows(IllegalArgumentException.class,
+                    () -> svc.updateShowDateTime(1, null));
+            assertTrue(nullEx.getMessage().contains("INVALID_SHOW_DATETIME"));
+            assertFalse(svc.updateShowDateTime(999, LocalDateTime.now().plusHours(12)));
+
+            // 5. Reschedule Show #1 (+48h -> +6h 5m) with sub-microsecond nanos: truncates to MICROS without rounding across boundaries,
+            //    and listShows() + cancelBooking() refund tier (80% -> 50%) update immediately
+            LocalDateTime rawMovedShow1Time = LocalDateTime.now().plusHours(6).plusMinutes(5).withNano(999_999_900);
+            LocalDateTime movedShow1Time = rawMovedShow1Time.truncatedTo(ChronoUnit.MICROS);
+            assertTrue(svc.updateShowDateTime(1, rawMovedShow1Time));
+            ShowInfo show1Updated = svc.listShows().stream().filter(s -> s.showId() == 1).findFirst().orElseThrow();
+            assertEquals(movedShow1Time, show1Updated.showDateTime());
+            assertEquals(6L, show1Updated.hoursUntilShow());
+
+            LocalDateTime beforeCancel = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS).minusSeconds(1);
+            CancelReceipt cancel1 = svc.cancelBooking(receipt1.bookingReference(), "Post-reschedule cancel");
+            LocalDateTime afterCancel = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS).plusSeconds(1);
+
+            assertEquals(50, cancel1.refundPercent(), "Rescheduled Show #1 (+6h) must use 50% refund tier immediately");
+            assertEquals(0, new BigDecimal("9.00").compareTo(cancel1.refundAmount()));
+            assertNotNull(cancel1.cancelledAt());
+            assertFalse(cancel1.cancelledAt().isBefore(beforeCancel));
+            assertFalse(cancel1.cancelledAt().isAfter(afterCancel));
+
+            CheckoutReceipt listedAfterCancel = svc.listBookings().stream()
+                    .filter(b -> b.bookingReference().equals(receipt1.bookingReference()))
+                    .findFirst().orElseThrow();
+            assertEquals("CANCELLED", listedAfterCancel.status());
+            assertEquals(receipt1.createdAt(), listedAfterCancel.createdAt());
+            assertEquals(cancel1.cancelledAt(), listedAfterCancel.cancelledAt());
+
+            // 6. Reverse direction: reschedule Show #3 (+1h -> +48h 5m) shifts 0% tier to 80% tier immediately
+            SeatHoldDto hold3 = svc.createSeatHold(1, 3, List.of("1B"), 60L);
+            CheckoutReceipt receipt3 = svc.checkout(hold3.holdToken(), "FPX", "FPX-MBB", null, Map.of(), 0);
+            LocalDateTime movedShow3Time = LocalDateTime.now().plusHours(48).plusMinutes(5).truncatedTo(ChronoUnit.MICROS);
+            assertTrue(svc.updateShowDateTime(3, movedShow3Time));
+
+            CancelReceipt cancel3 = svc.cancelBooking(receipt3.bookingReference(), "Post-reschedule 80% tier");
+            assertEquals(80, cancel3.refundPercent(), "Rescheduled Show #3 (+48h) must use 80% refund tier immediately");
+            assertEquals(0, new BigDecimal("14.40").compareTo(cancel3.refundAmount()));
+            assertNotNull(cancel3.cancelledAt());
+
+            // 6b. Cinema-initiated cancellation (100% refund) also populates cancelledAt on CancelReceipt & listBookings()
+            SeatHoldDto hold2 = svc.createSeatHold(1, 2, List.of("1C"), 60L);
+            CheckoutReceipt receipt2 = svc.checkout(hold2.holdToken(), "EWALLET", "TNG-88", null, Map.of(), 0);
+            CancelReceipt cinemaCancel = svc.cancelBooking(receipt2.bookingReference(), "Cinema operational cancel", true);
+            assertTrue(cinemaCancel.cinemaInitiated());
+            assertEquals(100, cinemaCancel.refundPercent());
+            assertNotNull(cinemaCancel.cancelledAt());
+            CheckoutReceipt listedCinemaCancel = svc.listBookings().stream()
+                    .filter(b -> b.bookingReference().equals(receipt2.bookingReference()))
+                    .findFirst().orElseThrow();
+            assertEquals(cinemaCancel.cancelledAt(), listedCinemaCancel.cancelledAt());
+
+            // 7. Bundle hot-restart preserves updated show_datetime, movieId/theaterId, createdAt, and cancelledAt in H2
+            Bundle m4Bundle = findBundle("com.group6.bms.osgi.module4-booking");
+            assertNotNull(m4Bundle);
+            m4Bundle.stop();
+            m4Bundle.start();
+            BookingLifecycleService rebound = awaitService(BookingLifecycleService.class, 5000);
+            assertNotNull(rebound);
+
+            ShowInfo show1AfterRestart = rebound.listShows().stream().filter(s -> s.showId() == 1).findFirst().orElseThrow();
+            assertEquals(1, show1AfterRestart.movieId());
+            assertEquals(1, show1AfterRestart.theaterId());
+            assertEquals(movedShow1Time, show1AfterRestart.showDateTime());
+
+            CheckoutReceipt bookingAfterRestart = rebound.listBookings().stream()
+                    .filter(b -> b.bookingReference().equals(receipt1.bookingReference()))
+                    .findFirst().orElseThrow();
+            assertEquals(receipt1.createdAt(), bookingAfterRestart.createdAt());
+            assertEquals(cancel1.cancelledAt(), bookingAfterRestart.cancelledAt());
         });
     }
 

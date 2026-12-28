@@ -3,6 +3,7 @@ package com.group6.bms.api.module4;
 import com.group6.bms.api.dto.BookingModels.*;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -45,6 +46,14 @@ public interface BookingLifecycleService {
 
     /** M4.4 + Gap 4: Cancellation supporting cinema-initiated full refund (100% when cinemaInitiated=true, otherwise 80%/50%/0% tiers). */
     CancelReceipt cancelBooking(String bookingReference, String reason, boolean cinemaInitiated);
+
+    /**
+     * Optional hook for Module 2 (Hall Operations) to synchronise a rescheduled show's start time
+     * into Module 4 so listShows() and subsequent refund-tier evaluations reflect the updated schedule.
+     */
+    default boolean updateShowDateTime(int showId, LocalDateTime newStartTime) {
+        return false;
+    }
 
     /** Query helpers for Gogo CLI and OSGi integration tests. */
     List<ShowInfo> listShows();

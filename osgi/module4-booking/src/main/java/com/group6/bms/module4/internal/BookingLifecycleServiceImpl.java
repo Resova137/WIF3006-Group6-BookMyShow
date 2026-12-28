@@ -17,6 +17,7 @@ import java.sql.*;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -177,10 +178,12 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                         id INT PRIMARY KEY,
                         movie_id INT NOT NULL DEFAULT 1,
                         movie_name VARCHAR(120) NOT NULL,
+                        theater_id INT NOT NULL DEFAULT 1,
                         theater_name VARCHAR(120) NOT NULL,
                         show_datetime TIMESTAMP NOT NULL
                     )""");
             st.execute("ALTER TABLE shows ADD COLUMN IF NOT EXISTS movie_id INT NOT NULL DEFAULT 1");
+            st.execute("ALTER TABLE shows ADD COLUMN IF NOT EXISTS theater_id INT NOT NULL DEFAULT 1");
             st.execute("""
                     CREATE TABLE IF NOT EXISTS show_seats (
                         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -249,10 +252,12 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                         refund_percent INT,
                         refund_amount DECIMAL(10,2),
                         refund_reference VARCHAR(64),
-                        created_at TIMESTAMP NOT NULL
+                        created_at TIMESTAMP NOT NULL,
+                        cancelled_at TIMESTAMP
                     )""");
             st.execute("ALTER TABLE booking_orders ADD COLUMN IF NOT EXISTS points_redeemed INT NOT NULL DEFAULT 0");
             st.execute("ALTER TABLE booking_orders ADD COLUMN IF NOT EXISTS loyalty_discount_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00");
+            st.execute("ALTER TABLE booking_orders ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMP");
 
             try (ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM shows")) {
                 rs.next();
@@ -261,10 +266,10 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                 }
             }
 
-            LocalDateTime now = LocalDateTime.now();
-            insertShow(conn, 1, 1, "Dune: Part Two", "GSC Mid Valley Megamall", now.plusHours(48).plusMinutes(5));
-            insertShow(conn, 2, 1, "Dune: Part Two", "GSC Mid Valley Megamall", now.plusHours(6).plusMinutes(5));
-            insertShow(conn, 3, 2, "Interstellar IMAX", "GSC Mid Valley Megamall", now.plusHours(1).plusMinutes(5));
+            LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+            insertShow(conn, 1, 1, "Dune: Part Two", 1, "GSC Mid Valley Megamall", now.plusHours(48).plusMinutes(5));
+            insertShow(conn, 2, 1, "Dune: Part Two", 1, "GSC Mid Valley Megamall", now.plusHours(6).plusMinutes(5));
+            insertShow(conn, 3, 2, "Interstellar IMAX", 1, "GSC Mid Valley Megamall", now.plusHours(1).plusMinutes(5));
 
             insertConcession(conn, "COMBO_POPCORN", "Popcorn Regular Combo", "1 Large Caramel Popcorn + 1 Soft Drink", new BigDecimal("15.00"));
             insertConcession(conn, "COMBO_COUPLE", "Couple Sharing Combo", "1 Large Popcorn + 2 Soft Drinks + Nachos", new BigDecimal("28.00"));
@@ -282,13 +287,14 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
         }
     }
 
-    private void insertShow(Connection conn, int id, int movieId, String movie, String theater, LocalDateTime dt) throws SQLException {
-        try (PreparedStatement ps = conn.prepareStatement("INSERT INTO shows (id, movie_id, movie_name, theater_name, show_datetime) VALUES (?, ?, ?, ?, ?)")) {
+    private void insertShow(Connection conn, int id, int movieId, String movie, int theaterId, String theater, LocalDateTime dt) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement("INSERT INTO shows (id, movie_id, movie_name, theater_id, theater_name, show_datetime) VALUES (?, ?, ?, ?, ?, ?)")) {
             ps.setInt(1, id);
             ps.setInt(2, movieId);
             ps.setString(3, movie);
-            ps.setString(4, theater);
-            ps.setTimestamp(5, Timestamp.valueOf(dt));
+            ps.setInt(4, theaterId);
+            ps.setString(5, theater);
+            ps.setTimestamp(6, Timestamp.valueOf(dt));
             ps.executeUpdate();
         }
         try (PreparedStatement ps = conn.prepareStatement(
@@ -567,7 +573,7 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
         CheckoutReceipt receipt;
         bookingLock.lock();
         try (Connection conn = dataSource.getConnection()) {
-            LocalDateTime now = LocalDateTime.now();
+            LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
             // Sweep expired holds in auto-commit mode first so a HOLD_NOT_ACTIVE or payment-decline rollback never reverts expiry.
             expireStaleHoldsInternal(conn, now);
 
@@ -790,7 +796,7 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                 receipt = new CheckoutReceipt(bookingRef, holdToken, hold.userId(), hold.showId(), movieName,
                         hold.seatNumbers(), hold.seatSubtotal(), comboSummary, comboTotal, hasCombo,
                         appliedPromo, discount, appliedPointsRedeemed, loyaltyDiscount, totalPaid,
-                        method, paymentRef, SANDBOX_NOTICE, qrPayload, "CONFIRMED");
+                        method, paymentRef, SANDBOX_NOTICE, qrPayload, "CONFIRMED", now, null);
             } catch (Exception ex) {
                 if (undoRedemption != null) {
                     undoRedemption.run();
@@ -902,7 +908,7 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                     }
                 }
 
-                LocalDateTime now = LocalDateTime.now();
+                LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
                 long mins = Duration.between(now, effectiveShowDt).toMinutes();
                 long hours = Math.max(0, mins / 60);
 
@@ -940,12 +946,13 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                 }
 
                 try (PreparedStatement ps = conn.prepareStatement(
-                        "UPDATE booking_orders SET show_datetime = ?, status = 'CANCELLED', refund_percent = ?, refund_amount = ?, refund_reference = ? WHERE booking_reference = ?")) {
+                        "UPDATE booking_orders SET show_datetime = ?, status = 'CANCELLED', refund_percent = ?, refund_amount = ?, refund_reference = ?, cancelled_at = ? WHERE booking_reference = ?")) {
                     ps.setTimestamp(1, Timestamp.valueOf(effectiveShowDt));
                     ps.setInt(2, refundPct);
                     ps.setBigDecimal(3, refundAmount);
                     ps.setString(4, refundRef);
-                    ps.setString(5, bookingReference);
+                    ps.setTimestamp(5, Timestamp.valueOf(now));
+                    ps.setString(6, bookingReference);
                     ps.executeUpdate();
                 }
 
@@ -953,7 +960,7 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                 cancelledShowId = showId;
                 releasedSeatCount = seats.size();
                 receipt = new CancelReceipt(bookingReference, "CANCELLED", hours, tierLabel,
-                        refundPct, cinemaInitiated, totalPaid, refundAmount, refundRef, seats, true);
+                        refundPct, cinemaInitiated, totalPaid, refundAmount, refundRef, seats, true, now);
             } catch (Exception ex) {
                 conn.rollback();
                 if (ex instanceof RuntimeException re) throw re;
@@ -987,16 +994,56 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
     }
 
     @Override
+    public boolean updateShowDateTime(int showId, LocalDateTime newStartTime) {
+        if (newStartTime == null) {
+            throw new IllegalArgumentException("INVALID_SHOW_DATETIME: newStartTime must not be null.");
+        }
+        LocalDateTime normalizedStartTime = newStartTime.truncatedTo(ChronoUnit.MICROS);
+        bookingLock.lock();
+        try (Connection conn = dataSource.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                int updated;
+                try (PreparedStatement ps = conn.prepareStatement("UPDATE shows SET show_datetime = ? WHERE id = ?")) {
+                    ps.setTimestamp(1, Timestamp.valueOf(normalizedStartTime));
+                    ps.setInt(2, showId);
+                    updated = ps.executeUpdate();
+                }
+                if (updated > 0) {
+                    try (PreparedStatement ps = conn.prepareStatement(
+                            "UPDATE booking_orders SET show_datetime = ? WHERE show_id = ? AND status = 'CONFIRMED'")) {
+                        ps.setTimestamp(1, Timestamp.valueOf(normalizedStartTime));
+                        ps.setInt(2, showId);
+                        ps.executeUpdate();
+                    }
+                }
+                conn.commit();
+                return updated > 0;
+            } catch (Exception ex) {
+                conn.rollback();
+                if (ex instanceof RuntimeException re) throw re;
+                throw new IllegalStateException("Failed to update show start time for show " + showId, ex);
+            }
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to update show start time for show " + showId, ex);
+        } finally {
+            bookingLock.unlock();
+        }
+    }
+
+    @Override
     public List<ShowInfo> listShows() {
         bookingLock.lock();
         try (Connection conn = dataSource.getConnection()) {
             LocalDateTime now = LocalDateTime.now();
             expireStaleHoldsInternal(conn, now);
             List<ShowInfo> shows = new ArrayList<>();
-            try (PreparedStatement ps = conn.prepareStatement("SELECT id, movie_name, theater_name, show_datetime FROM shows ORDER BY id");
+            try (PreparedStatement ps = conn.prepareStatement("SELECT id, movie_id, movie_name, theater_id, theater_name, show_datetime FROM shows ORDER BY id");
                  ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     int showId = rs.getInt("id");
+                    int movieId = rs.getInt("movie_id");
+                    int theaterId = rs.getInt("theater_id");
                     LocalDateTime dt = rs.getTimestamp("show_datetime").toLocalDateTime();
                     long hours = Math.max(0, Duration.between(now, dt).toMinutes() / 60);
                     Set<String> held = getActiveHeldSeats(conn, showId, now);
@@ -1013,7 +1060,7 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                             }
                         }
                     }
-                    shows.add(new ShowInfo(showId, rs.getString("movie_name"), rs.getString("theater_name"), dt, hours, seats));
+                    shows.add(new ShowInfo(showId, movieId, rs.getString("movie_name"), theaterId, rs.getString("theater_name"), dt, hours, seats));
                 }
             }
             return shows;
@@ -1047,6 +1094,8 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
             List<CheckoutReceipt> list = new ArrayList<>();
             while (rs.next()) {
                 List<String> seats = Arrays.stream(rs.getString("seat_numbers").split(",")).map(String::trim).toList();
+                Timestamp createdTs = rs.getTimestamp("created_at");
+                Timestamp cancelledTs = rs.getTimestamp("cancelled_at");
                 list.add(new CheckoutReceipt(
                         rs.getString("booking_reference"),
                         rs.getString("hold_token"),
@@ -1067,7 +1116,9 @@ public class BookingLifecycleServiceImpl implements BookingLifecycleService {
                         rs.getString("payment_reference"),
                         SANDBOX_NOTICE,
                         rs.getString("qr_payload"),
-                        rs.getString("status")));
+                        rs.getString("status"),
+                        createdTs != null ? createdTs.toLocalDateTime() : null,
+                        cancelledTs != null ? cancelledTs.toLocalDateTime() : null));
             }
             return list;
         } catch (SQLException ex) {
