@@ -26,4 +26,4 @@ felix-cache/
 Thumbs.db
 
 # Module 3 generated reports
-osgi/m3-reports/
+**/m3-reports/
