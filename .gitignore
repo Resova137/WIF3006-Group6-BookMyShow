@@ -24,3 +24,6 @@ felix-cache/
 *.log
 .DS_Store
 Thumbs.db
+
+# Module 3 generated reports
+osgi/m3-reports/
