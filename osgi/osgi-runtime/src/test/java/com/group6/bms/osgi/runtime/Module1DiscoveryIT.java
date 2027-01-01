@@ -35,7 +35,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * Module 1 (Abdul Hafiz, 22001157) inside a real Felix container, with the real Module 2 and 4 bundles.
  * Modules 3 and 5 are left out, and tests that need them register a stand-in service.
- * Every test starts a new container, so no data is shared.
+ * Every test starts a new container with its own data folder, so no data is shared.
  */
 class Module1DiscoveryIT {
 
@@ -56,11 +56,19 @@ class Module1DiscoveryIT {
     private Framework framework;
     private BundleContext ctx;
     private MovieDiscoveryService module1;
+    private int starts;
 
     @BeforeEach
-    void startFelix() throws Exception {
+    void startFelixWithTwoKnownAges() throws Exception {
+        startFelix();
+        setAge(CUSTOMER, 22);
+        setAge(CHILD, 11);
+    }
+
+    private void startFelix() throws Exception {
         framework = ServiceLoader.load(FrameworkFactory.class).findFirst().orElseThrow().newFramework(Map.of(
-                Constants.FRAMEWORK_STORAGE, storageDir.toString(),
+                Constants.FRAMEWORK_STORAGE, storageDir.resolve("cache" + starts++).toString(), // a new cache every start
+                "bms.module5.data.dir", dataFolder().toString(), // the same data every start
                 // Share the API with the bundles so the tests can call the services directly.
                 Constants.FRAMEWORK_SYSTEMPACKAGES_EXTRA,
                 "com.group6.bms.api.dto;version=\"1.0.0\",com.group6.bms.api.module1;version=\"1.0.0\","
@@ -326,17 +334,32 @@ class Module1DiscoveryIT {
         assertEquals("You watched 1 SCIFICTION movie(s)", module1.recommendMovies(NEW_CUSTOMER, 5).get(0).get("reason"));
     }
 
+    /** Module 5 numbers new accounts 1, 2, 3..., so Module 1 must not have sample ages waiting under those numbers. */
+    @Test
+    void newAccountsDoNotStartWithAnAge() {
+        for (int userId : List.of(2, 4, 5)) {
+            assertEquals("AGE_UNKNOWN", module1.checkAgeEligibility(userId, THE_QUIET_HOUSE).get("reasonCode"), "User " + userId);
+        }
+    }
+
+    @Test
+    void savedAgesAreKeptWhenFelixRestarts() throws Exception {
+        setAge(NEW_CUSTOMER, 30);
+        stopFelix();
+        startFelix();
+        assertEquals("ALLOWED", module1.checkAgeEligibility(NEW_CUSTOMER, THE_QUIET_HOUSE).get("decision"));
+        assertEquals("UNDER_MINIMUM_AGE", module1.checkAgeEligibility(CHILD, THE_QUIET_HOUSE).get("reasonCode"));
+    }
+
     @Test
     void customerAgeCanBeSetAndIsUsedByTheAgeCheck() throws Exception {
-        Object commands = commands("m1");
-        var setAge = commands.getClass().getMethod("setage", int.class, int.class);
-        setAge.invoke(commands, NEW_CUSTOMER, 30);
+        setAge(NEW_CUSTOMER, 30);
         assertEquals("ALLOWED", module1.checkAgeEligibility(NEW_CUSTOMER, THE_QUIET_HOUSE).get("decision"));
-        setAge.invoke(commands, NEW_CUSTOMER, 15);
+        setAge(NEW_CUSTOMER, 15);
         assertEquals("UNDER_MINIMUM_AGE", module1.checkAgeEligibility(NEW_CUSTOMER, THE_QUIET_HOUSE).get("reasonCode"));
 
-        setAge.invoke(commands, NEW_CUSTOMER, 121); // refused, so the age stays 15
-        setAge.invoke(commands, 0, 30);
+        setAge(NEW_CUSTOMER, 121); // refused, so the age stays 15
+        setAge(0, 30);
         assertEquals("UNDER_MINIMUM_AGE", module1.checkAgeEligibility(NEW_CUSTOMER, THE_QUIET_HOUSE).get("reasonCode"));
         assertError("USER_NOT_FOUND", () -> module1.checkAgeEligibility(0, DUNE));
     }
@@ -379,7 +402,7 @@ class Module1DiscoveryIT {
 
     /** Checks one row of the age table: a customer of this age against U, P12, 16, 18 and unrated movies. */
     private void assertAge(Integer age, String u, String p12, String sixteen, String eighteen) throws Exception {
-        sql("MERGE INTO customers KEY (id) VALUES (50, ?)", age);
+        sql("file:" + dataFolder().resolve("module1-ages"), "MERGE INTO customers KEY (id) VALUES (50, ?)", age);
         Map<Integer, String> expected = Map.of(PAPER_KITES, u, DUNE, p12, ORBIT_OF_ASH, sixteen,
                 THE_QUIET_HOUSE, eighteen, 100, eighteen);
         expected.forEach((movieId, decision) -> {
@@ -414,6 +437,16 @@ class Module1DiscoveryIT {
         return ctx.getService(ctx.getAllServiceReferences(null, "(osgi.command.scope=" + scope + ")")[0]);
     }
 
+    private Path dataFolder() {
+        return storageDir.resolve("data");
+    }
+
+    /** Saves an age through the real m1:setage command. */
+    private void setAge(int userId, int age) throws Exception {
+        Object commands = commands("m1");
+        commands.getClass().getMethod("setage", int.class, int.class).invoke(commands, userId, age);
+    }
+
     /** Moves Module 1's clock through the real m1:clock command. */
     private void setClock(long hoursAhead) throws Exception {
         Object commands = commands("m1");
@@ -430,10 +463,14 @@ class Module1DiscoveryIT {
         return rows.stream().map(row -> row.get(key)).toList();
     }
 
-    /** Changes Module 1's private database, using the H2 bundle's own driver class. */
     private void sql(String statement, Object arg) throws Exception {
+        sql("mem:osgi_module1", statement, arg);
+    }
+
+    /** Changes one of Module 1's private databases, using the H2 bundle's own driver class. */
+    private void sql(String database, String statement, Object arg) throws Exception {
         Object h2 = bundle("com.h2database").loadClass("org.h2.jdbcx.JdbcDataSource").getConstructor().newInstance();
-        h2.getClass().getMethod("setURL", String.class).invoke(h2, "jdbc:h2:mem:osgi_module1");
+        h2.getClass().getMethod("setURL", String.class).invoke(h2, "jdbc:h2:" + database);
         h2.getClass().getMethod("setUser", String.class).invoke(h2, "sa");
         try (Connection conn = ((DataSource) h2).getConnection(); PreparedStatement ps = conn.prepareStatement(statement)) {
             ps.setObject(1, arg);

@@ -23,10 +23,6 @@ import static com.group6.bms.module1.internal.Movie.Language.*;
  */
 final class Module1Database {
 
-    /** The age is null when the customer has not given one. */
-    record Customer(int id, Integer age) {
-    }
-
     @FunctionalInterface
     interface RowMapper<T> {
         T map(ResultSet rs) throws SQLException;
@@ -52,7 +48,7 @@ final class Module1Database {
         }
     }
 
-    // ---------------------------------------------------------------- Movies and customers
+    // ---------------------------------------------------------------- Movies
 
     List<Movie> findMovies() {
         return query(SELECT_MOVIE + "ORDER BY m.id", Module1Database::toMovie);
@@ -61,16 +57,6 @@ final class Module1Database {
     /** Returns null if there is no such movie. */
     Movie findMovie(int movieId) {
         return first(query(SELECT_MOVIE + "WHERE m.id = ?", Module1Database::toMovie, movieId));
-    }
-
-    /** Returns null if Module 1 has no record of this customer. */
-    Customer findCustomer(int userId) {
-        return first(query("SELECT id, age FROM customers WHERE id = ?",
-                rs -> new Customer(rs.getInt("id"), rs.getObject("age", Integer.class)), userId));
-    }
-
-    void saveCustomerAge(int userId, int age) {
-        update("MERGE INTO customers KEY (id) VALUES (?, ?)", userId, age);
     }
 
     private static Movie toMovie(ResultSet rs) throws SQLException {
@@ -187,7 +173,6 @@ final class Module1Database {
                     release_date TIMESTAMP NOT NULL,
                     showing_until TIMESTAMP NOT NULL
                 )""");
-        update("CREATE TABLE IF NOT EXISTS customers (id INT PRIMARY KEY, age INT)");
         update("""
                 CREATE TABLE IF NOT EXISTS reviews (
                     user_id INT NOT NULL,
@@ -219,6 +204,7 @@ final class Module1Database {
     /**
      * The same movies as Spring Boot. IDs 1 and 2 must match movie_id in Module 4's shows,
      * and those two names must be spelt exactly as Module 4 spells them. All age ratings are sample values.
+     * There are no sample customers: Module 5 numbers real accounts 1, 2, 3..., so they would be given the sample ages.
      */
     private void addSampleData() {
         LocalDateTime now = LocalDateTime.now();
@@ -235,20 +221,11 @@ final class Module1Database {
         addMovie(10, "Little Comet", ANIMATED, ENGLISH, 8.0, 120, U, now.minusDays(9), until);
         addMovie(11, "Comet Riders", SCIFICTION, ENGLISH, 7.8, 120, P12, now.plusHours(3), now.plusDays(60));
         addMovie(12, "Ocean Archive", DOCUMENTARY, ENGLISH, 8.6, 120, U, now.minusDays(200), now.minusDays(100));
-
-        addCustomer(1, 22);
-        addCustomer(2, 21);
-        addCustomer(3, 11);
-        addCustomer(4, null); // age not given
     }
 
     private void addMovie(int id, String name, Genre genre, Language language, double startingRating, int minutes,
                           AgeRating ageRating, LocalDateTime released, LocalDateTime showingUntil) {
         update("INSERT INTO movies VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", id, name, genre.name(), language.name(),
                 startingRating, minutes, ageRating.name(), released, showingUntil);
-    }
-
-    private void addCustomer(int id, Integer age) {
-        update("INSERT INTO customers VALUES (?, ?)", id, age);
     }
 }

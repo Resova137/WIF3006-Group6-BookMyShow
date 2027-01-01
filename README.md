@@ -12,10 +12,10 @@ This repository contains Group 6's dual component-model implementation of **Book
 
 | Module | Owner (Matric No.) | GitHub | Branch | 5 Approved Non-CRUD Use Cases | Current Status |
 | --- | --- | --- | --- | --- | --- |
-| **Module 1** | Abdul Hafiz Bin Abdul Rahim (`22001157`) | `@Hbdvddndl` | `feature/module-1` | Multi-criteria search, verified reviews & weighted rating, recommendations, watchlist alerts, age-rating (`U/P12/16/18`) validation | **Spring Boot implemented & merged to `main` (PR #1, M1.1–M1.5, 22/22 tests)**; **OSGi bundle `module1-discovery` (PR #6, M1.1–M1.5, `m1:` Gogo commands, 20/20 live Felix ITs with Modules 2 and 4)** |
+| **Module 1** | Abdul Hafiz Bin Abdul Rahim (`22001157`) | `@Hbdvddndl` | `feature/module-1` | Multi-criteria search, verified reviews & weighted rating, recommendations, watchlist alerts, age-rating (`U/P12/16/18`) validation | **Spring Boot implemented & merged to `main` (PR #1, M1.1–M1.5, 22/22 tests)**; **OSGi bundle `module1-discovery` (PR #6, M1.1–M1.5, `m1:` Gogo commands, 23/23 live Felix ITs with Modules 2 and 4)** |
 | **Module 2** | Elysia Yung Shi Xi (`23004935`) | `@elysiayunggg` | `feature/module-2` | Showtime conflict & cleaning buffer, interactive seat map blocking, dynamic pricing, cancellation/rescheduling impact, hall utilisation | **Spring Boot (PR #2, M2.1–M2.5, demo page `/module2.html`, 30/30 tests) & OSGi bundle `module2-hall` (PR #5, M2.1–M2.5, `m2:` Gogo commands, 32/32 unit tests + 1/1 live M2+M4 Felix IT) merged to `main`** |
 | **Module 3** | Lim Qian Hui (`22091617`) | `@qianhui04` | `feature/module-3` | Pluggable simulated notification dispatcher, sold-out waitlist & auto-alert, box-office analytics, demand/cancellation trends, CSV/PDF export | **Spring Boot implemented & merged to `main` (PR #3, M3.1–M3.5, 24/24 tests)**; **OSGi bundle `module3-notifications` merged to `main` (PR #9, M3.1–M3.5, `m3:` Gogo commands, 70/70 unit tests + 10/10 live Felix integration tests with Modules 2, 4 and 5)** |
-| **Module 4** | **Niu Bingkun (`22090512`, Leader)** | `@Resova137` | `main` | **M4.1** Timed seat hold & concurrency guard, **M4.2** Promo engine, **M4.3** Simulated checkout (`CARD/FPX/EWALLET`, optional `pointsToRedeem`) & offline ZXing QR, **M4.4** Tiered refund (`80%/50%/0%` or `100%` cinema-initiated) & seat release, **M4.5** F&B combo bundling (`ShowSeat.isFoodAttached`) | **Implemented & verified on `main` (Spring Boot + OSGi, 21/21 M4/cross-module/live M2 & M5 SB + 8/8 M4 OSGi unit tests + 6/6 M4 Felix IT out of 7/7 FelixContainerIT / 51/51 total, incl. live M3 integration)** |
+| **Module 4** | **Niu Bingkun (`22090512`, Leader)** | `@Resova137` | `main` | **M4.1** Timed seat hold & concurrency guard, **M4.2** Promo engine, **M4.3** Simulated checkout (`CARD/FPX/EWALLET`, optional `pointsToRedeem`) & offline ZXing QR, **M4.4** Tiered refund (`80%/50%/0%` or `100%` cinema-initiated) & seat release, **M4.5** F&B combo bundling (`ShowSeat.isFoodAttached`) | **Implemented & verified on `main` (Spring Boot + OSGi, 21/21 M4/cross-module/live M2 & M5 SB + 8/8 M4 OSGi unit tests + 6/6 M4 Felix IT out of 7/7 FelixContainerIT / 54/54 total, incl. live M3 integration)** |
 | **Module 5** | Sanchay A/L Ravindran (`24004588`) | `@SanchayCodes05` | `feature/module-5` | Registration & hashed JWT login, RBAC (`Admin/Cinema Staff/Customer`), loyalty accrual & tier upgrade, points redemption, account deactivation & audit log | **Spring Boot implemented & merged to `main` (PR #4, M5.1–M5.5, 59/59 tests)**; **OSGi bundle `module5-auth-loyalty` merged to `main` (PR #8, M5.1–M5.5, `m5:` Gogo commands, 57/57 unit tests + 14/14 live Felix ITs with Modules 2 and 4)** |
 
 ---
@@ -92,8 +92,8 @@ cd osgi
 # Build all OSGi bundles and run 167/167 unit tests
 # (32 Module 2 + 70 Module 3 + 8 Module 4 + 57 Module 5).
 # Stage Felix distribution (17/17 bundles ACTIVE).
-# Run 51/51 Felix integration tests
-# (7 FelixContainerIT + 20 Module1DiscoveryIT + 10 Module3NotificationAnalyticsIT + 14 Module5AuthLoyaltyIT).
+# Run 54/54 Felix integration tests
+# (7 FelixContainerIT + 23 Module1DiscoveryIT + 10 Module3NotificationAnalyticsIT + 14 Module5AuthLoyaltyIT).
 .\mvnw.cmd clean verify
 
 # Optional: first Module 5 ADMIN account and a JWT secret (>=32 bytes), same variables as Spring Boot
@@ -124,7 +124,8 @@ bms:status                # Confirm [ONLINE] rebinding
 m2:help                   # Module 2 commands (Elysia): m2:status, m2:seatmap 1, m2:block 1 1A MAINTENANCE,
                           #   m2:price 2 2A, m2:occupancy 1, m2:reconfig weekendSurchargePercent 30, m2:cancel 1 "Projector failure"
 m1:help                   # Module 1 commands (Abdul Hafiz): m1:status, m1:search scifiction english 8 now_showing,
-                          #   m1:recommend 1, m1:watch 1 11, m1:clock 6, m1:alerts, m1:review 1 2 10 "Great", m1:age 3 5, m1:setage 5 30
+                          #   m1:recommend 1, m1:watch 1 11, m1:clock 6, m1:alerts, m1:review 1 2 10 "Great", m1:setage 3 11, m1:age 3 5
+                          #   New customers have no age until m1:setage saves one. Ages are kept in Module 5's data folder (bms-data), so they survive restarts
                           #   With Module 5 running, m1:alerts needs a staff user id: m1:alerts <staffUserId>
 m5:help                   # Module 5 commands (Sanchay): m5:register "Aina" aina@demo.local, m5:login aina@demo.local (both ask for a hidden password), m5:balance, m5:history
                           #   With Module 5 running, Module 2 staff commands need a staff user id: m2:block 1 1A MAINTENANCE <staffUserId>

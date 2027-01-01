@@ -6,11 +6,11 @@ import com.group6.bms.api.module1.MovieDiscoveryService;
 import com.group6.bms.api.module3.NotificationAnalyticsService;
 import com.group6.bms.api.module4.BookingLifecycleService;
 import com.group6.bms.api.module5.AuthLoyaltyService;
-import com.group6.bms.module1.internal.Module1Database.Customer;
 import com.group6.bms.module1.internal.Movie.AgeRating;
 import com.group6.bms.module1.internal.Movie.Genre;
 import com.group6.bms.module1.internal.Movie.Language;
 import com.group6.bms.module1.internal.Movie.ReleaseStatus;
+import org.osgi.framework.BundleContext;
 import org.osgi.service.component.annotations.*;
 
 import java.time.LocalDateTime;
@@ -48,6 +48,7 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
 
     private final Module1Clock clock = new Module1Clock();
     private Module1Database database;
+    private CustomerAges ages;
 
     @Reference(cardinality = ReferenceCardinality.OPTIONAL, policy = ReferencePolicy.DYNAMIC,
             policyOption = ReferencePolicyOption.GREEDY)
@@ -62,8 +63,9 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
     private volatile AuthLoyaltyService auth;
 
     @Activate
-    protected void activate(Map<String, Object> config) {
+    protected void activate(BundleContext context, Map<String, Object> config) {
         database = new Module1Database();
+        ages = new CustomerAges(context);
         applyConfig(config);
         System.out.println("[OSGi Module 1] Activated MovieDiscoveryService.");
     }
@@ -76,6 +78,7 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
 
     @Deactivate
     protected void deactivate() {
+        ages.close();
         System.out.println("[OSGi Module 1] Deactivated MovieDiscoveryService (bundle stopped).");
     }
 
@@ -442,10 +445,14 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
         if (age < 0 || age > 120) {
             throw new IllegalArgumentException("INVALID_AGE: age must be between 0 and 120.");
         }
-        database.saveCustomerAge(userId, age);
+        ages.save(userId, age);
     }
 
     // ---------------------------------------------------------------- Shared helpers
+
+    /** The age is null when the customer has not given one. */
+    private record Customer(int id, Integer age) {
+    }
 
     /**
      * Accounts belong to Module 5, so a customer Module 1 has no age for is a customer of unknown age.
@@ -455,8 +462,7 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
         if (userId < 1) {
             throw new IllegalArgumentException("USER_NOT_FOUND: User " + userId + " does not exist.");
         }
-        Customer customer = database.findCustomer(userId);
-        return customer != null ? customer : new Customer(userId, null);
+        return new Customer(userId, ages.find(userId));
     }
 
     private Movie findMovie(int movieId) {
