@@ -43,6 +43,12 @@
         </dependency>
         <dependency>
             <groupId>com.group6.bms.osgi</groupId>
+            <artifactId>module3-notifications</artifactId>
+            <version>${project.version}</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.group6.bms.osgi</groupId>
             <artifactId>module4-booking</artifactId>
             <version>${project.version}</version>
             <scope>provided</scope>
@@ -203,6 +209,13 @@
                                 <artifactItem>
                                     <groupId>com.group6.bms.osgi</groupId>
                                     <artifactId>module2-hall</artifactId>
+                                    <version>${project.version}</version>
+                                </artifactItem>
+
+                                <!-- Module 3 Notifications and Analytics bundle (Lim Qian Hui) -->
+                                <artifactItem>
+                                    <groupId>com.group6.bms.osgi</groupId>
+                                    <artifactId>module3-notifications</artifactId>
                                     <version>${project.version}</version>
                                 </artifactItem>
 

@@ -14,8 +14,8 @@ This repository contains Group 6's dual component-model implementation of **Book
 | --- | --- | --- | --- | --- | --- |
 | **Module 1** | Abdul Hafiz Bin Abdul Rahim (`22001157`) | `@Hbdvddndl` | `feature/module-1` | Multi-criteria search, verified reviews & weighted rating, recommendations, watchlist alerts, age-rating (`U/P12/16/18`) validation | **Spring Boot implemented & merged to `main` (PR #1, M1.1–M1.5, 21/21 tests)**; OSGi bundle `module1-discovery` pending |
 | **Module 2** | Elysia Yung Shi Xi (`23004935`) | `@elysiayunggg` | `feature/module-2` | Showtime conflict & cleaning buffer, interactive seat map blocking, dynamic pricing, cancellation/rescheduling impact, hall utilisation | **Spring Boot (PR #2, M2.1–M2.5, demo page `/module2.html`, 30/30 tests) & OSGi bundle `module2-hall` (PR #5, M2.1–M2.5, `m2:` Gogo commands, 32/32 unit tests + 1/1 live M2+M4 Felix IT) merged to `main`** |
-| **Module 3** | Lim Qian Hui (`22091617`) | `@qianhui04` | `feature/module-3` | Pluggable simulated notification dispatcher, sold-out waitlist & auto-alert, box-office analytics, demand/cancellation trends, CSV/PDF export | **Spring Boot implemented & merged to `main` (PR #3, M3.1–M3.5, 24/24 tests)**; OSGi bundle `module3-analytics` pending |
-| **Module 4** | **Niu Bingkun (`22090512`, Leader)** | `@Resova137` | `main` | **M4.1** Timed seat hold & concurrency guard, **M4.2** Promo engine, **M4.3** Simulated checkout (`CARD/FPX/EWALLET`, optional `pointsToRedeem`) & offline ZXing QR, **M4.4** Tiered refund (`80%/50%/0%` or `100%` cinema-initiated) & seat release, **M4.5** F&B combo bundling (`ShowSeat.isFoodAttached`) | **Implemented & verified on `main` (Spring Boot + OSGi, 21/21 M4/cross-module/live M2 & M5 SB + 8/8 M4 OSGi unit tests + 6/6 M4 Felix IT out of 7/7 FelixContainerIT / 21/21 total, incl. optional M3 hook)** |
+| **Module 3** | Lim Qian Hui (`22091617`) | `@qianhui04` | `feature/module-3` | Pluggable simulated notification dispatcher, sold-out waitlist & auto-alert, box-office analytics, demand/cancellation trends, CSV/PDF export | **Spring Boot implemented & merged to `main` (PR #3, M3.1–M3.5, 24/24 tests)**; **OSGi bundle `module3-notifications` merged to `main` (PR #9, M3.1–M3.5, `m3:` Gogo commands, 70/70 unit tests + 10/10 live Felix integration tests with Modules 2, 4 and 5)** |
+| **Module 4** | **Niu Bingkun (`22090512`, Leader)** | `@Resova137` | `main` | **M4.1** Timed seat hold & concurrency guard, **M4.2** Promo engine, **M4.3** Simulated checkout (`CARD/FPX/EWALLET`, optional `pointsToRedeem`) & offline ZXing QR, **M4.4** Tiered refund (`80%/50%/0%` or `100%` cinema-initiated) & seat release, **M4.5** F&B combo bundling (`ShowSeat.isFoodAttached`) | **Implemented & verified on `main` (Spring Boot + OSGi, 21/21 M4/cross-module/live M2 & M5 SB + 8/8 M4 OSGi unit tests + 6/6 M4 Felix IT out of 7/7 FelixContainerIT / 31/31 total, incl. live M3 integration)** |
 | **Module 5** | Sanchay A/L Ravindran (`24004588`) | `@SanchayCodes05` | `feature/module-5` | Registration & hashed JWT login, RBAC (`Admin/Cinema Staff/Customer`), loyalty accrual & tier upgrade, points redemption, account deactivation & audit log | **Spring Boot implemented & merged to `main` (PR #4, M5.1–M5.5, 59/59 tests)**; **OSGi bundle `module5-auth-loyalty` merged to `main` (PR #8, M5.1–M5.5, `m5:` Gogo commands, 57/57 unit tests + 14/14 live Felix ITs with Modules 2 and 4)** |
 
 ---
@@ -38,10 +38,11 @@ WIF3006-Group6-BookMyShow/
 ├── osgi/                         # Apache Felix OSGi R8 multi-bundle Maven project (Java 17 bytecode)
 │   ├── bookmyshow-api/           # Exported service contracts & DTOs (BSN: com.group6.bms.osgi.api)
 │   ├── module2-hall/             # Module 2 Private-Package DS provider + own H2 tables + ConfigAdmin + m2: Gogo commands (BSN: com.group6.bms.osgi.module2-hall)
+│   ├── module3-notifications/    # Module 3 OSGi bundle (M3.1–M3.5, notifications, waitlist, analytics and reporting)
 │   ├── module4-booking/          # Private-Package DS provider + H2 JdbcDataSource + ConfigAdmin (BSN: com.group6.bms.osgi.module4-booking)
 │   ├── module5-auth-loyalty/     # Module 5 Private-Package DS provider + file-based H2 (survives restarts) + m5: Gogo commands (BSN: com.group6.bms.osgi.module5-auth-loyalty)
 │   ├── demo-cli/                 # Dynamic @Reference Gogo shell commands scope "bms" (BSN: com.group6.bms.osgi.demo-cli)
-│   └── osgi-runtime/             # Apache Felix 7.0.5 runtime distribution, run-felix.ps1 / run-felix.sh, FelixContainerIT & Module5AuthLoyaltyIT
+│   └── osgi-runtime/             # Apache Felix 7.0.5 runtime, launch scripts, FelixContainerIT, Module3NotificationAnalyticsIT & Module5AuthLoyaltyIT
 ├── docs/
 │   ├── uml/                      # Draw.io sources & PNGs (Figures 5.1–5.3, Module2_* diagrams & component mapping)
 │   ├── evidence/                 # Verified live screenshots & unedited Felix console transcripts (M4 & M2)
@@ -87,8 +88,11 @@ $env:BMS_JWT_SECRET = "change-me-demo-jwt-secret-at-least-32-bytes"
 ```powershell
 cd osgi
 
-# Build all OSGi bundles, run 97/97 unit tests (32 Module 2 + 8 Module 4 + 57 Module 5), stage Felix distribution (15/15 bundles ACTIVE)
-# and run 21/21 Felix ITs (7 FelixContainerIT: hot-plug + ConfigAdmin + UAT-03 + DTO metadata & reschedule sync + live Module 2 + Module 4; 14 Module5AuthLoyaltyIT)
+# Build all OSGi bundles and run 167/167 unit tests
+# (32 Module 2 + 70 Module 3 + 8 Module 4 + 57 Module 5).
+# Stage Felix distribution (16/16 bundles ACTIVE).
+# Run 31/31 Felix integration tests
+# (7 FelixContainerIT + 10 Module3NotificationAnalyticsIT + 14 Module5AuthLoyaltyIT).
 .\mvnw.cmd clean verify
 
 # Optional: first Module 5 ADMIN account and a JWT secret (>=32 bytes), same variables as Spring Boot
@@ -120,14 +124,27 @@ m2:help                   # Module 2 commands (Elysia): m2:status, m2:seatmap 1,
                           #   m2:price 2 2A, m2:occupancy 1, m2:reconfig weekendSurchargePercent 30, m2:cancel 1 "Projector failure"
 m5:help                   # Module 5 commands (Sanchay): m5:register "Aina" aina@demo.local, m5:login aina@demo.local (both ask for a hidden password), m5:balance, m5:history
                           #   With Module 5 running, Module 2 staff commands need a staff user id: m2:block 1 1A MAINTENANCE <staffUserId>
+
+# Module 3 — Notifications, Analytics & Reporting
+m3:help
+m3:status
+m3:notify 900001 1 EMAIL GENERAL "Demo notification"
+m3:waitlist 2 1
+m3:release 900001 1 1
+m3:analytics 900001
+m3:analytics 900001 ALL ALL 1 1
+m3:trends 900001
+m3:export 900001 csv
+m3:export 900001 pdf
+
 stop 0                    # Clean shutdown
 ```
-
+Module 3 staff-only commands require an active CINEMA_STAFF or ADMIN account through Module 5. The administrator ID 900001 is used as an example and must correspond to an existing administrator account. Waitlist enrolment requires a sold-out show. CSV and PDF reports are generated in `osgi/m3-reports/` when launched from the `osgi/` directory.
 ---
 
 ## 4. Cross-Module Integration Contracts & Design Boundaries
 
-Both `spring-boot/` and `osgi/bookmyshow-api/` expose synchronized pure Java service contracts for Modules 1–5 (all five Spring Boot modules and Modules 2, 4, and 5 OSGi bundles are merged to `main` — Module 2 via PR #5, Module 5 via PR #8; zero empty stub bundles exist for unmerged OSGi modules):
+Both `spring-boot/` and `osgi/bookmyshow-api/` expose shared pure Java service contracts for Modules 1–5. All five Spring Boot modules and the Module 2, 3, 4 and 5 OSGi bundles are merged to `main`.
 
 - **Module 1 (`MovieDiscoveryService`):** `checkAgeEligibility(int userId, int movieId)` returning `{eligible, reason}` (with backwards-compatible `default boolean isAgeEligible(...)`).
 - **Module 2 (`HallOperationsService`):** `isSeatBlocked(int showId, String seatNo)` for maintenance/VIP hold checks (Gap 7) and `List<String> detectAffectedBookings(int showId)` returning booking reference strings (Gap 3).
