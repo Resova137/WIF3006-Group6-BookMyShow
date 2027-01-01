@@ -239,13 +239,19 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
             throw new IllegalArgumentException("INVALID_LIMIT: limit must be at least 1.");
         }
 
-        // Without Module 4 there is no watch history, so everyone gets the top-rated list.
+        // Without Module 4, or if it fails, there is no watch history, so everyone gets the top-rated list.
         BookingLifecycleService m4 = bookings;
         Map<Integer, Movie> watched = new LinkedHashMap<>();
+        boolean historyAvailable = false;
         if (m4 != null) {
-            bookedShows(m4, userId).stream()
-                    .filter(b -> b.endTime().isBefore(clock.now()))
-                    .forEach(b -> watched.put(b.movie().id(), b.movie()));
+            try {
+                bookedShows(m4, userId).stream()
+                        .filter(b -> b.endTime().isBefore(clock.now()))
+                        .forEach(b -> watched.put(b.movie().id(), b.movie()));
+                historyAvailable = true;
+            } catch (RuntimeException ex) {
+                System.out.println("[OSGi Module 1] Module 4 could not list bookings; using top rated movies: " + ex.getMessage());
+            }
         }
 
         List<Map<String, Object>> results = new ArrayList<>();
@@ -259,7 +265,7 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
             Map<String, Object> row = describe(candidate);
             if (watched.isEmpty()) {
                 row.put("score", round(candidate.rating() * 10, 1));
-                row.put("reason", m4 != null ? "Top rated" : "Top rated (watch history unavailable)");
+                row.put("reason", historyAvailable ? "Top rated" : "Top rated (watch history unavailable)");
             } else {
                 long sameGenre = watched.values().stream().filter(m -> m.genre() == candidate.genre()).count();
                 long sameLanguage = watched.values().stream().filter(m -> m.language() == candidate.language()).count();

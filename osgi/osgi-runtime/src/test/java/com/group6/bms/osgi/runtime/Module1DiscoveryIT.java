@@ -210,6 +210,18 @@ class Module1DiscoveryIT {
         }
     }
 
+    @Test
+    void recommendationsFallBackToTopRatedWhenModule4Fails() throws Exception {
+        bundle("module4-booking").stop();
+        ctx.registerService(BookingLifecycleService.class, standIn(BookingLifecycleService.class, () -> {
+            throw new IllegalStateException("Failed to list bookings");
+        }), null);
+        assertNotNull(ctx.getServiceReference(BookingLifecycleService.class));
+        Map<String, Object> top = module1.recommendMovies(CUSTOMER, 5).get(0);
+        assertEquals("Interstellar IMAX", top.get("movieName"));
+        assertEquals("Top rated (watch history unavailable)", top.get("reason"));
+    }
+
     // M1.4
 
     @Test
