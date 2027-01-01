@@ -351,6 +351,30 @@ class Module1DiscoveryIT {
         assertEquals("UNDER_MINIMUM_AGE", module1.checkAgeEligibility(CHILD, THE_QUIET_HOUSE).get("reasonCode"));
     }
 
+    /** An age saved too early would go to whoever registers with that ID later. */
+    @Test
+    void ageIsOnlySavedForAnAccountThatExists() throws Exception {
+        Object commands = commands("m1");
+        var setAge = commands.getClass().getMethod("setage", int.class, int.class);
+        setAge.invoke(commands, NEW_CUSTOMER, 30); // Module 5 is missing, so the account cannot be checked
+        var module5 = ctx.registerService(AuthLoyaltyService.class, standIn(AuthLoyaltyService.class, () -> false), null);
+        setAge.invoke(commands, NEW_CUSTOMER, 30); // Module 5 does not know this account
+        module5.unregister();
+        assertEquals("AGE_UNKNOWN", module1.checkAgeEligibility(NEW_CUSTOMER, THE_QUIET_HOUSE).get("reasonCode"));
+    }
+
+    @Test
+    void module1StillRunsWithUnknownAgesWhenTheAgesFileCannotBeOpened() throws Exception {
+        stopFelix();
+        Files.writeString(dataFolder().resolve("module1-ages.mv.db"), "This is not a database. ".repeat(1000));
+        startFelix();
+        assertEquals(11, module1.searchMovies(null, null, null, null).size());
+        setAge(CUSTOMER, 22); // refused
+        assertEquals("AGE_UNKNOWN", module1.checkAgeEligibility(CUSTOMER, THE_QUIET_HOUSE).get("reasonCode"));
+        assertEquals("BLOCKED", module1.checkAgeEligibility(CUSTOMER, THE_QUIET_HOUSE).get("decision"));
+        book(CUSTOMER, INTERSTELLAR_SHOW, "1A");
+    }
+
     @Test
     void customerAgeCanBeSetAndIsUsedByTheAgeCheck() throws Exception {
         setAge(NEW_CUSTOMER, 30);
@@ -359,7 +383,6 @@ class Module1DiscoveryIT {
         assertEquals("UNDER_MINIMUM_AGE", module1.checkAgeEligibility(NEW_CUSTOMER, THE_QUIET_HOUSE).get("reasonCode"));
 
         setAge(NEW_CUSTOMER, 121); // refused, so the age stays 15
-        setAge(0, 30);
         assertEquals("UNDER_MINIMUM_AGE", module1.checkAgeEligibility(NEW_CUSTOMER, THE_QUIET_HOUSE).get("reasonCode"));
         assertError("USER_NOT_FOUND", () -> module1.checkAgeEligibility(0, DUNE));
     }
@@ -441,10 +464,12 @@ class Module1DiscoveryIT {
         return storageDir.resolve("data");
     }
 
-    /** Saves an age through the real m1:setage command. */
+    /** Saves an age through the real m1:setage command, with a stand-in Module 5 that knows every account. */
     private void setAge(int userId, int age) throws Exception {
+        var module5 = ctx.registerService(AuthLoyaltyService.class, standIn(AuthLoyaltyService.class, () -> true), null);
         Object commands = commands("m1");
         commands.getClass().getMethod("setage", int.class, int.class).invoke(commands, userId, age);
+        module5.unregister();
     }
 
     /** Moves Module 1's clock through the real m1:clock command. */

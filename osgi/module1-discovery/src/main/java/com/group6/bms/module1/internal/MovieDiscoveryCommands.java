@@ -66,7 +66,7 @@ public class MovieDiscoveryCommands {
                       m1:unwatch <userId> <movieId>
                       m1:alerts [staffUserId]                      send now-showing alerts
                 M1.5  m1:age <userId> <movieId>                    age rating check used by Module 4
-                      m1:setage <userId> <age>                     save a customer's age
+                      m1:setage <userId> <age>                     save the age of a registered customer (m5:register)
                 Demo  m1:clock <hours>                             run Module 1's clock ahead (0 = real time)""");
     }
 
@@ -147,7 +147,7 @@ public class MovieDiscoveryCommands {
         });
     }
 
-    /** Supporting: gives a customer an age, for example a newly registered one. */
+    /** Supporting: gives a registered customer an age. */
     public void setage(int userId, int age) {
         run(() -> {
             // The age setter is not in the shared API, so use this bundle's own class.

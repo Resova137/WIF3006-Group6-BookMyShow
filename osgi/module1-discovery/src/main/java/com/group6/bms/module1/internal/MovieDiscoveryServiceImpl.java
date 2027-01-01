@@ -439,9 +439,18 @@ public class MovieDiscoveryServiceImpl implements MovieDiscoveryService {
                 "Movie is rated " + rating.label + "; customer age is " + age + ".");
     }
 
-    /** Supporting: saves a customer's age. Not in the shared API, so only this bundle's m1:setage command uses it. */
+    /**
+     * Supporting: saves a customer's age. Not in the shared API, so only this bundle's m1:setage command uses it.
+     * The account must exist, because a saved age would otherwise go to whoever registers with that ID later.
+     */
     void setCustomerAge(int userId, int age) {
-        findCustomer(userId);
+        AuthLoyaltyService m5 = auth;
+        if (m5 == null) {
+            throw new IllegalStateException("ACCOUNT_SERVICE_UNAVAILABLE: Accounts cannot be checked right now. Please try again later.");
+        }
+        if (!m5.hasRole(userId, "CUSTOMER")) { // staff and administrators count as customers too
+            throw new IllegalArgumentException("USER_NOT_FOUND: User " + userId + " has no active account. Register with m5:register first.");
+        }
         if (age < 0 || age > 120) {
             throw new IllegalArgumentException("INVALID_AGE: age must be between 0 and 120.");
         }
