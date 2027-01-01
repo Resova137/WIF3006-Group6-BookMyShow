@@ -120,13 +120,27 @@ class Module2ShowChangeTest {
         assertEquals(DAY.atTime(14, 0), moved.get("oldStartTime"));
         assertEquals(DAY.atTime(15, 0), moved.get("newStartTime"));
         assertEquals(List.of("11:SHOW_RESCHEDULED", "12:SHOW_RESCHEDULED"), m3.sent);
-        assertNotNull(moved.get("note"), "explains that Module 4 keeps its own copy of the time");
+        assertEquals(true, moved.get("module4TimeUpdated"), "Module 4's copy of the show time is updated too");
+        assertEquals(List.of("1@" + DAY.atTime(15, 0)), m4.timeUpdates);
+        assertNull(moved.get("note"));
         Map<String, Object> inSchedule = m2.getHallSchedule(1, DAY).stream()
                 .filter(s -> Integer.valueOf(1).equals(s.get("showId"))).findFirst().orElseThrow();
         assertEquals(DAY.atTime(15, 0), inSchedule.get("start"));
         assertEquals("RESCHEDULED", m2.getSeatMap(1).get("showStatus"));
         assertFalse(m2.isSeatBlocked(1, "1F"), "a moved show stays on sale");
         assertEquals(DAY.atTime(15, 0), m2.getPriceQuote(1, "1F", null).get("showStart"), "pricing uses the new time");
+    }
+
+    @Test
+    void tcM204g_rescheduleStandsEvenIfModule4CannotUpdateItsTime() {
+        m4.refuseTimeUpdates = true;
+
+        Map<String, Object> moved = m2.rescheduleShow(1, DAY.atTime(15, 0), null, null, 7);
+
+        assertEquals("RESCHEDULED", moved.get("changeType"));
+        assertEquals(false, moved.get("module4TimeUpdated"));
+        assertNotNull(moved.get("note"), "explains that Module 4 still has the old time");
+        assertEquals(DAY.atTime(15, 0), m2.getPriceQuote(1, "1F", null).get("showStart"), "Module 2 still uses the new time");
     }
 
     @Test

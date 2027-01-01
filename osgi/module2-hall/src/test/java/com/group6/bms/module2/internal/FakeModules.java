@@ -61,6 +61,8 @@ final class FakeModules {
         final List<CheckoutReceipt> bookings = new CopyOnWriteArrayList<>();
         final List<String> cancelledRefs = new CopyOnWriteArrayList<>();
         final Set<String> failRefs = ConcurrentHashMap.newKeySet();
+        final List<String> timeUpdates = new CopyOnWriteArrayList<>();
+        boolean refuseTimeUpdates;
         int listShowsCalls;
 
         @Override public List<ShowInfo> listShows() {
@@ -79,6 +81,14 @@ final class FakeModules {
             cancelledRefs.add(bookingReference);
             return new CancelReceipt(bookingReference, "CANCELLED", 0, "CINEMA", cinemaInitiated ? 100 : 0,
                     cinemaInitiated, BigDecimal.TEN, BigDecimal.TEN, "REFUND-" + bookingReference, List.of(), false);
+        }
+
+        @Override public boolean updateShowDateTime(int showId, LocalDateTime newStartTime) {
+            if (refuseTimeUpdates) {
+                throw new IllegalStateException("Module 4 unavailable");
+            }
+            timeUpdates.add(showId + "@" + newStartTime);
+            return shows.stream().anyMatch(s -> s.showId() == showId);
         }
 
         // Not needed by Module 2

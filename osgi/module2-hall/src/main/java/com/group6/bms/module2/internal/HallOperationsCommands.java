@@ -273,6 +273,7 @@ public class HallOperationsCommands {
             System.out.println(r.get("message"));
             System.out.println("Moved from " + r.get("oldStartTime") + " to " + r.get("newStartTime"));
             System.out.println("Alerts sent/skipped: " + r.get("notificationsSent") + "/" + r.get("notificationsSkipped"));
+            System.out.println("Module 4 show time updated: " + (Boolean.TRUE.equals(r.get("module4TimeUpdated")) ? "yes" : "no"));
             if (r.get("note") != null) {
                 System.out.println("Note: " + r.get("note"));
             }
