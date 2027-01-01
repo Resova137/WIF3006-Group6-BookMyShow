@@ -28,7 +28,7 @@ if ($CleanCache -and (Test-Path $cacheDir)) {
 Write-Host "Starting Apache Felix OSGi R8 Container..." -ForegroundColor Cyan
 Write-Host "  Launcher : $($mainJar.FullName)"
 Write-Host "  Bundles  : $bundleDir"
-Write-Host "  Commands : lb | bms:status | bms:shows | bms:demo | bms:reconfig 45 90 60 | m2:help | m2:status | m2:seatmap 1 | m3:help | m3:status | m5:help | m5:status | stop <id> | start <id> | stop 0"
+Write-Host "  Commands : lb | bms:status | bms:shows | bms:demo | bms:reconfig 45 90 60 | m1:help | m2:help | m2:status | m2:seatmap 1 | m3:help | m3:status | m5:help | m5:status | stop <id> | start <id> | stop 0"
 Write-Host ""
 
 & java `

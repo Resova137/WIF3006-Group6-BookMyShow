@@ -138,12 +138,12 @@ class FelixContainerIT {
 
     @Test
     void allBundlesAreActiveAndManifestEncapsulationIsStrict() throws Exception {
-        // System Bundle 0 + 15 deployed bundles = 16 total,
-        // including module2-hall, module3-notifications and module5-auth-loyalty.
+        // System Bundle 0 + 16 deployed bundles = 17 total,
+        // including module1-discovery, module2-hall, module3-notifications and module5-auth-loyalty.
         Bundle[] bundles = ctx.getBundles();
 
-        assertEquals(16, bundles.length,
-                "Expected System Bundle 0 + 15 deployed runtime/Group 6 bundles = 16 total");
+        assertEquals(17, bundles.length,
+                "Expected System Bundle 0 + 16 deployed runtime/Group 6 bundles = 17 total");
         for (Bundle b : bundles) {
             assertEquals(Bundle.ACTIVE, b.getState(),
                     "Bundle failed to activate: " + b.getSymbolicName() + " (state=" + b.getState() + ")");
@@ -479,6 +479,7 @@ class FelixContainerIT {
 
     @Test
     void standaloneFallbackAndCinemaInitiatedFullRefundWorkWithoutPeerBundles() throws Exception {
+        stopRealModule1();
         stopModule5Bundle();
         withModule3Stopped(() -> {
             withModule2Stopped(() -> {
@@ -546,6 +547,7 @@ class FelixContainerIT {
 
     @Test
     void dynamicCrossModuleServiceBindingHandlesAgeBlockedSeatsPricingLoyaltyAndPostCommitFailures() throws Exception {
+        stopRealModule1();
         stopModule5Bundle();
         withModule3Stopped(() -> {
             withModule2Stopped(() -> {
@@ -1398,6 +1400,12 @@ class FelixContainerIT {
         dsClass.getMethod("setUser", String.class).invoke(ds, "sa");
         dsClass.getMethod("setPassword", String.class).invoke(ds, "");
         return (DataSource) ds;
+    }
+
+    /** Without this, Module 4 would stay bound to the real Module 1 instead of having none or using a test's stub. */
+    private void stopRealModule1() throws Exception {
+        findBundle("com.group6.bms.osgi.module1-discovery").stop();
+        assertNull(ctx.getServiceReference(MovieDiscoveryService.class), "The real Module 1 must be gone");
     }
 
     private Bundle findBundle(String bsn) {

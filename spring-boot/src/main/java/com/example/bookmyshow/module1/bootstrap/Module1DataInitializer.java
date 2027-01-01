@@ -12,6 +12,7 @@ import com.example.bookmyshow.module1.repository.MovieProfileRepository;
 import com.example.bookmyshow.module1.service.Module1Clock;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -44,7 +45,9 @@ public class Module1DataInitializer {
         this.clock = clock;
     }
 
+    /** Runs before Module 5's optional admin account is created, so the demo child is always user 3. */
     @EventListener(ApplicationReadyEvent.class)
+    @Order(1)
     @Transactional
     public void seed() {
         if (profileRepository.count() > 0) {

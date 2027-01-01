@@ -38,6 +38,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -200,7 +201,7 @@ class Module1MovieDiscoveryIntegrationTest {
     }
 
     @Test
-    void tcM112_alertIsStoredWhenModule3Fails() {
+    void tcM112_alertIsStoredWhenModule3FailsAndSentLater() {
         int staff = staffUserId();
         when(module3.dispatchSimulatedNotification(anyInt(), any(), any(), any()))
                 .thenThrow(new IllegalStateException("Module 3 is down"));
@@ -209,6 +210,14 @@ class Module1MovieDiscoveryIntegrationTest {
         assertThat(service.sendNowShowingAlerts(staff)).isEqualTo(Map.of("sent", 0, "stored", 1, "skipped", 0));
         assertThat(service.getAlerts(CUSTOMER)).singleElement()
                 .satisfies(alert -> assertThat(alert.getStatus()).hasToString("STORED"));
+        assertThat(service.sendNowShowingAlerts(staff)).isEqualTo(Map.of("sent", 0, "stored", 1, "skipped", 0));
+
+        reset(module3); // Module 3 works again
+        assertThat(service.sendNowShowingAlerts(staff)).isEqualTo(Map.of("sent", 1, "stored", 0, "skipped", 0));
+        assertThat(service.sendNowShowingAlerts(staff)).isEqualTo(Map.of("sent", 0, "stored", 0, "skipped", 1));
+        verify(module3, times(1)).dispatchSimulatedNotification(eq(CUSTOMER), any(), eq("NOW_SHOWING"), any());
+        assertThat(service.getAlerts(CUSTOMER)).singleElement()
+                .satisfies(alert -> assertThat(alert.getStatus()).hasToString("SENT"));
     }
 
     // M1.5
