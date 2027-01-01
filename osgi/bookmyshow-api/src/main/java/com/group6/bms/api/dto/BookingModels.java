@@ -21,11 +21,25 @@ public final class BookingModels {
 
     public record ShowInfo(
             int showId,
+            int movieId,
             String movieName,
+            int theaterId,
             String theaterName,
             LocalDateTime showDateTime,
             long hoursUntilShow,
-            List<SeatInfo> seats) {}
+            List<SeatInfo> seats) {
+
+        /** Backward-compatible 6-argument constructor (movieId = 0, theaterId = 0). */
+        public ShowInfo(
+                int showId,
+                String movieName,
+                String theaterName,
+                LocalDateTime showDateTime,
+                long hoursUntilShow,
+                List<SeatInfo> seats) {
+            this(showId, 0, movieName, 0, theaterName, showDateTime, hoursUntilShow, seats);
+        }
+    }
 
     public record SeatHoldDto(
             String holdToken,
@@ -72,9 +86,40 @@ public final class BookingModels {
             String paymentReference,
             String sandboxNotice,
             String qrPayload,
-            String status) {
+            String status,
+            LocalDateTime createdAt,
+            LocalDateTime cancelledAt) {
 
-        /** Backward-compatible 18-argument constructor (pointsRedeemed = 0, loyaltyDiscountAmount = 0.00). */
+        /** Backward-compatible 20-argument constructor (createdAt = null, cancelledAt = null). */
+        public CheckoutReceipt(
+                String bookingReference,
+                String holdToken,
+                int userId,
+                int showId,
+                String movieName,
+                List<String> seatNumbers,
+                BigDecimal seatSubtotal,
+                String comboSummary,
+                BigDecimal comboTotal,
+                boolean foodAttached,
+                String promoCode,
+                BigDecimal discountAmount,
+                int pointsRedeemed,
+                BigDecimal loyaltyDiscountAmount,
+                BigDecimal totalPaid,
+                String paymentMethod,
+                String paymentReference,
+                String sandboxNotice,
+                String qrPayload,
+                String status) {
+            this(bookingReference, holdToken, userId, showId, movieName, seatNumbers, seatSubtotal,
+                    comboSummary, comboTotal, foodAttached, promoCode, discountAmount,
+                    pointsRedeemed, loyaltyDiscountAmount,
+                    totalPaid, paymentMethod, paymentReference, sandboxNotice, qrPayload, status,
+                    null, null);
+        }
+
+        /** Backward-compatible 18-argument constructor (pointsRedeemed = 0, loyaltyDiscountAmount = 0.00, createdAt = null, cancelledAt = null). */
         public CheckoutReceipt(
                 String bookingReference,
                 String holdToken,
@@ -97,7 +142,8 @@ public final class BookingModels {
             this(bookingReference, holdToken, userId, showId, movieName, seatNumbers, seatSubtotal,
                     comboSummary, comboTotal, foodAttached, promoCode, discountAmount,
                     0, BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
-                    totalPaid, paymentMethod, paymentReference, sandboxNotice, qrPayload, status);
+                    totalPaid, paymentMethod, paymentReference, sandboxNotice, qrPayload, status,
+                    null, null);
         }
     }
 
@@ -112,9 +158,27 @@ public final class BookingModels {
             BigDecimal refundAmount,
             String refundReference,
             List<String> releasedSeats,
-            boolean foodFlagReset) {
+            boolean foodFlagReset,
+            LocalDateTime cancelledAt) {
 
-        /** Backward-compatible 10-argument constructor (cinemaInitiated defaults to false). */
+        /** Backward-compatible 11-argument constructor (cancelledAt = null). */
+        public CancelReceipt(
+                String bookingReference,
+                String status,
+                long hoursBeforeShow,
+                String refundTierLabel,
+                int refundPercent,
+                boolean cinemaInitiated,
+                BigDecimal totalPaidBasis,
+                BigDecimal refundAmount,
+                String refundReference,
+                List<String> releasedSeats,
+                boolean foodFlagReset) {
+            this(bookingReference, status, hoursBeforeShow, refundTierLabel, refundPercent, cinemaInitiated,
+                    totalPaidBasis, refundAmount, refundReference, releasedSeats, foodFlagReset, null);
+        }
+
+        /** Backward-compatible 10-argument constructor (cinemaInitiated = false, cancelledAt = null). */
         public CancelReceipt(
                 String bookingReference,
                 String status,
@@ -127,7 +191,7 @@ public final class BookingModels {
                 List<String> releasedSeats,
                 boolean foodFlagReset) {
             this(bookingReference, status, hoursBeforeShow, refundTierLabel, refundPercent, false,
-                    totalPaidBasis, refundAmount, refundReference, releasedSeats, foodFlagReset);
+                    totalPaidBasis, refundAmount, refundReference, releasedSeats, foodFlagReset, null);
         }
     }
 

@@ -98,7 +98,7 @@ public class HallOperationsServiceImpl implements HallOperationsService {
     private final MovieRepository movieRepository;
     private final HallOperationsProperties properties;
     private final Clock clock;
-    /** Optional link to Module 5 for staff role checks (null while Module 5 is not built). */
+    /** Link to Module 5 for staff role checks (CINEMA_STAFF or ADMIN); optional, so Module 2 still starts if Module 5 is absent. */
     private final ObjectProvider<AuthLoyaltyService> authLoyaltyProvider;
     /** Optional link to Module 4 for full refunds when the cinema cancels a show (Gap 4). */
     private final ObjectProvider<BookingLifecycleService> bookingLifecycleProvider;

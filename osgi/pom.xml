@@ -15,7 +15,9 @@
         <module>bookmyshow-api</module>
         <module>module1-discovery</module>
         <module>module2-hall</module>
+        <module>module3-notifications</module>
         <module>module4-booking</module>
+        <module>module5-auth-loyalty</module>
         <module>demo-cli</module>
         <module>osgi-runtime</module>
     </modules>

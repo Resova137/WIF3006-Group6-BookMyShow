@@ -16,13 +16,15 @@ rm -rf felix-cache
 echo "Starting Apache Felix OSGi R8 Container..."
 echo "  Launcher : $MAIN_JAR"
 echo "  Bundles  : target/felix-dist/bundle"
-echo "  Commands : lb | bms:status | bms:shows | m1:help | m2:help | m2:status | m2:seatmap 1 | stop <id> | start <id> | stop 0"
+echo "  Commands : lb | bms:status | bms:shows | m1:help | m2:help | m2:status | m2:seatmap 1 | m3:help | m3:status | m5:help | m5:status | stop <id> | start <id> | stop 0"
 echo ""
 
+# bms-data keeps Module 5 accounts and points between runs
 exec java \
   -Dfile.encoding=UTF-8 \
   -Dfelix.auto.deploy.dir=target/felix-dist/bundle \
   -Dfelix.auto.deploy.action=install,start \
   -Dorg.osgi.framework.storage=felix-cache \
+  "-Dbms.module5.data.dir=${BMS_MODULE5_DATA_DIR:-bms-data}" \
   -Dorg.osgi.framework.storage.clean=onFirstInit \
   -jar "$MAIN_JAR"

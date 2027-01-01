@@ -34,7 +34,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Module 1 (Abdul Hafiz, 22001157) inside a real Felix container, with the real Module 2 and 4 bundles.
- * Modules 3 and 5 are not built yet, so tests that need them register a stand-in service.
+ * Modules 3 and 5 are left out, and tests that need them register a stand-in service.
  * Every test starts a new container, so no data is shared.
  */
 class Module1DiscoveryIT {
@@ -73,7 +73,7 @@ class Module1DiscoveryIT {
         List<Bundle> bundles = new ArrayList<>();
         try (var jars = Files.list(Path.of(System.getProperty("felix.bundle.dir", "target/felix-dist/bundle")))) {
             for (Path jar : jars.sorted().toList()) {
-                // Left out so these tests still pass once the real Modules 3 and 5 are added; the tests use stand-ins.
+                // The real Modules 3 and 5 are left out because these tests use stand-ins for them.
                 if (!jar.getFileName().toString().matches("module[35]-.*")) {
                     bundles.add(ctx.installBundle(jar.toUri().toString()));
                 }
